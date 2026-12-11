@@ -1,9 +1,10 @@
-import { requireTenantId } from '../common/request-context';
+import { currentContext, requireTenantId } from '../common/request-context';
+import { config } from '../config/config';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Queue } from 'bullmq';
 import { pageArgs, PageQuery } from '../common/pagination';
-import { PrismaService } from '../prisma/prisma.service';
+import { PlatformPrisma, PrismaService } from '../prisma/prisma.service';
 
 export const MAIL_QUEUE = 'mail';
 
@@ -12,6 +13,8 @@ export interface MailJob {
   subject: string;
   text: string;
   html?: string;
+  from?: string;
+  replyTo?: string;
 }
 
 export interface NotifyInput {
@@ -25,6 +28,7 @@ export interface NotifyInput {
 export class NotificationsService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly platform: PlatformPrisma,
     @InjectQueue(MAIL_QUEUE) private readonly mailQueue: Queue<MailJob>,
   ) {}
 
@@ -38,7 +42,16 @@ export class NotificationsService {
     return created;
   }
 
+  /** Queues an email. The sender name and reply-to come from the tenant's email settings. */
   async sendMail(job: MailJob) {
+    const tenantId = currentContext()?.tenantId;
+    if (tenantId && !job.from) {
+      const t = await this.platform.tenant.findUnique({ where: { id: tenantId }, select: { settings: true } });
+      const s = (t?.settings ?? {}) as { mailFromName?: string; mailReplyTo?: string };
+      const address = /<([^>]+)>/.exec(config.MAIL_FROM)?.[1] ?? config.MAIL_FROM;
+      if (s.mailFromName) job = { ...job, from: `"${s.mailFromName}" <${address}>` };
+      if (s.mailReplyTo) job = { ...job, replyTo: s.mailReplyTo };
+    }
     await this.mailQueue.add('send', job, { attempts: 5, backoff: { type: 'exponential', delay: 5000 }, removeOnComplete: 500, removeOnFail: 1000 });
   }
 

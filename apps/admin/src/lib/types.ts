@@ -122,6 +122,10 @@ export interface Tenant {
   workdays: number[];
   dayStart: string;
   dayEnd: string;
+  mailFromName?: string;
+  mailReplyTo?: string;
+  documentHeader?: string;
+  documentFooter?: string;
 }
 
 export type MasterFieldType = 'text' | 'textarea' | 'number' | 'money' | 'boolean' | 'date' | 'select' | 'reference';
@@ -149,8 +153,12 @@ export interface MasterType {
   description: string | null;
   fields: MasterField[];
   isSystem: boolean;
+  section: MasterSection;
   itemCount?: number;
 }
+
+export const MASTER_SECTIONS = ['ACTIVITY', 'GENERAL', 'PEOPLE', 'DOCUMENTS', 'NOTES', 'CMS', 'BANKING', 'OTHER'] as const;
+export type MasterSection = (typeof MASTER_SECTIONS)[number];
 
 export interface MasterItem {
   id: string;
@@ -199,6 +207,7 @@ export interface FormField {
   options?: Option[];
   masterType?: string;
   multiple?: boolean;
+  accept?: FileAccept;
   validation?: { min?: number; max?: number; minLength?: number; maxLength?: number; pattern?: string; patternMessage?: string; minDate?: string; maxDate?: string };
   visibleIf?: { field: string; equals: (string | number | boolean)[] };
 }
@@ -253,8 +262,10 @@ export interface Service {
   category: ServiceCategory;
   formId: string | null;
   processId: string | null;
+  documentGroupId: string | null;
   form: { id: string; name: string } | null;
   process: { id: string; name: string } | null;
+  documentGroup?: { id: string; name: string } | null;
   active: boolean;
   sortOrder: number;
   requestCount?: number;
@@ -317,7 +328,8 @@ export interface RequestDetail {
   closedAt: string | null;
   createdAt: string;
   service: { id: string; code: string; name: string; category: ServiceCategory; active: boolean };
-  form: { id: string; name: string; versionId: string; version: number; schema: FormSchema } | null;
+  form: { id: string | null; name: string | null; versionId: string | null; version: number | null; schema: FormSchema } | null;
+  checklist: ChecklistItem[];
   process: { id: string; name: string; versionId: string; version: number; stages: { key: string; name: string; type: 'WORK' | 'END'; outcome: string | null; customerLabel: string | null }[] };
   stage: { key: string; name: string; type: 'WORK' | 'END'; customerLabel: string | null; hiddenFields: string[]; editableFields: string[] } | null;
   tasks: RequestTask[];
@@ -347,4 +359,53 @@ export interface TaskCounts { mine: number; team: number; unassigned: number; on
 export interface WorkSummary {
   requests: { inProgress: number; needMoreInfo: number; completed: number; drafts: number };
   tasks: { open: number; unassigned: number; overdue: number; onHold: number };
+}
+
+// ---------------------------------------------------------------- Screenshot gaps: documents, records, risk
+
+export type FileAccept = 'PDF' | 'IMAGE' | 'PDF_IMAGE';
+export interface ChecklistItem { key: string; documentTypeId: string; code: string; name: string; nameAr?: string; required: boolean; help?: string; accept?: FileAccept; hasExpiry?: boolean }
+
+export interface DocumentGroupItem {
+  documentTypeId: string;
+  required: boolean;
+  note?: string;
+  documentType?: { id: string; code: string; name: string; nameAr: string | null; active: boolean; attributes: Record<string, unknown> } | null;
+}
+export interface DocumentGroup {
+  id: string;
+  code: string;
+  name: string;
+  nameAr: string | null;
+  description: string | null;
+  items: DocumentGroupItem[];
+  itemCount?: number;
+  services: { id: string; name: string; active?: boolean }[];
+  updatedAt: string;
+}
+
+export type RecordEntity = 'COMPANY' | 'EMPLOYEE';
+export interface CustomFieldSet { entity: RecordEntity; fields: MasterField[]; groupUpdate: string[]; updatedAt: string | null }
+
+export interface InitialProcess { key: string; label: string; phase: number; service: { id: string; name: string; active: boolean } | null }
+
+export type RiskSubject = 'COMPANY' | 'VISA';
+export type RiskLevel = 'LOW' | 'MEDIUM' | 'HIGH';
+export type RiskAction = 'STANDARD' | 'EDD' | 'SECURITY_APPROVAL' | 'REJECT';
+export interface RiskCategory { key: RiskLevel; label: string; labelAr?: string; upTo: number; action: RiskAction; reviewMonths: number }
+export interface RiskConfig {
+  levelPoints: Record<RiskLevel, number>;
+  unrated: 'IGNORE' | RiskLevel;
+  factors: { key: string; weight: number; enabled: boolean }[];
+  categories: RiskCategory[];
+  highFactorForcesTop: boolean;
+  screening: { matchThreshold: number; autoClearBelow: number; ongoing: boolean; rescreenMonths: number };
+}
+export interface RiskSettings { subject: RiskSubject; config: RiskConfig; factors: { key: string; label: string; source: string }[]; isDefault: boolean; updatedAt: string | null }
+export interface RiskResult { score: number; category: RiskCategory; forced: boolean; breakdown: { factor: string; level: RiskLevel | null; points: number | null; weight: number; counted: boolean }[] }
+
+export interface WorkOverview {
+  counts: TaskCounts | null;
+  openTasks: TaskRow[];
+  activity: { id: string; at: string; type: string; summary: string; actorName: string | null; request: { id: string; number: string; applicantName: string } }[];
 }

@@ -55,7 +55,7 @@ export class MastersService {
     const fields = await this.checkFields(dto.fields ?? [], dto.key);
     if (await this.prisma.masterType.findFirst({ where: { key: dto.key } })) throw new ConflictException('A master type with this key already exists');
     const t = await this.prisma.masterType.create({
-      data: { tenantId: requireTenantId(), key: dto.key, name: dto.name, nameAr: dto.nameAr || null, description: dto.description || null, fields: fields as unknown as Prisma.InputJsonValue },
+      data: { tenantId: requireTenantId(), key: dto.key, name: dto.name, nameAr: dto.nameAr || null, description: dto.description || null, section: dto.section ?? 'OTHER', fields: fields as unknown as Prisma.InputJsonValue },
     });
     await this.audit.record({ action: 'master_type.created', entityType: 'MasterType', entityId: t.id, summary: `Created master type ${t.name}`, after: dto });
     return t;
@@ -69,6 +69,7 @@ export class MastersService {
       where: { id: before.id },
       data: {
         name: dto.name, nameAr: dto.nameAr === undefined ? undefined : dto.nameAr || null, description: dto.description === undefined ? undefined : dto.description || null,
+        section: before.isSystem ? undefined : dto.section,
         fields: fields as unknown as Prisma.InputJsonValue | undefined,
       },
     });

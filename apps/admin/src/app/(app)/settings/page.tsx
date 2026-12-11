@@ -1,14 +1,15 @@
 'use client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Field } from '@/components/common/field';
 import { PageHeader } from '@/components/common/page-header';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/controls';
-import { Input } from '@/components/ui/input';
+import { Input, Textarea } from '@/components/ui/input';
 import { api, ApiError } from '@/lib/api';
 import type { Tenant } from '@/lib/types';
 
@@ -21,7 +22,13 @@ export default function SettingsPage() {
   const [v, setV] = useState<Tenant | null>(null);
   useEffect(() => { if (tenant.data) setV(tenant.data); }, [tenant.data]);
   const save = useMutation({
-    mutationFn: () => api<Tenant>('/tenant', { method: 'PATCH', json: { name: v!.name, nameAr: v!.nameAr ?? '', timezone: v!.timezone, workdays: v!.workdays, dayStart: v!.dayStart, dayEnd: v!.dayEnd } }),
+    mutationFn: () => api<Tenant>('/tenant', {
+      method: 'PATCH',
+      json: {
+        name: v!.name, nameAr: v!.nameAr ?? '', timezone: v!.timezone, workdays: v!.workdays, dayStart: v!.dayStart, dayEnd: v!.dayEnd,
+        mailFromName: v!.mailFromName ?? '', mailReplyTo: v!.mailReplyTo ?? '', documentHeader: v!.documentHeader ?? '', documentFooter: v!.documentFooter ?? '',
+      },
+    }),
     onSuccess: (d) => { toast.success(t('saved')); qc.setQueryData(['tenant'], d); },
     onError: (e) => toast.error(e instanceof ApiError ? e.message : t('error')),
   });
@@ -59,8 +66,23 @@ export default function SettingsPage() {
             </div>
             <p className="text-xs text-muted-foreground">{t('holidaysHint')}</p>
           </CardContent>
-          <CardFooter className="justify-end"><Button type="submit" disabled={save.isPending}>{t('save')}</Button></CardFooter>
         </Card>
+        <Card>
+          <CardHeader><CardTitle>{t('emailTitle')}</CardTitle><CardDescription>{t('emailHint')}</CardDescription></CardHeader>
+          <CardContent className="space-y-4">
+            <Field label={t('mailFromName')} htmlFor="mf" hint={t('mailFromNameHint')}><Input id="mf" maxLength={80} value={v.mailFromName ?? ''} placeholder={v.name} onChange={(e) => setV({ ...v, mailFromName: e.target.value })} /></Field>
+            <Field label={t('mailReplyTo')} htmlFor="mr" hint={t('mailReplyToHint')}><Input id="mr" type="email" dir="ltr" value={v.mailReplyTo ?? ''} onChange={(e) => setV({ ...v, mailReplyTo: e.target.value })} /></Field>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader><CardTitle>{t('layoutTitle')}</CardTitle><CardDescription>{t('layoutHint')}</CardDescription></CardHeader>
+          <CardContent className="space-y-4">
+            <Field label={t('documentHeader')} htmlFor="dh"><Textarea id="dh" rows={3} dir="ltr" className="font-mono text-xs" maxLength={5000} value={v.documentHeader ?? ''} placeholder={t('headerPlaceholder')} onChange={(e) => setV({ ...v, documentHeader: e.target.value })} /></Field>
+            <Field label={t('documentFooter')} htmlFor="df"><Textarea id="df" rows={2} dir="ltr" className="font-mono text-xs" maxLength={5000} value={v.documentFooter ?? ''} placeholder={t('footerPlaceholder')} onChange={(e) => setV({ ...v, documentFooter: e.target.value })} /></Field>
+            <p className="text-xs text-muted-foreground">{t('layoutVars')} <Link href="/templates?channel=DOCUMENT" className="underline underline-offset-4">{t('layoutPreview')}</Link></p>
+          </CardContent>
+        </Card>
+        <div className="flex justify-end lg:col-span-2"><Button type="submit" disabled={save.isPending}>{t('save')}</Button></div>
       </form>
     </>
   );

@@ -19,7 +19,7 @@ import { ConfirmDialog } from '@/components/ui/dialog';
 import { Input, Textarea } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api, ApiError } from '@/lib/api';
-import type { FormSummary, Page, ProcessSummary, Readiness, Service, ServiceCategory } from '@/lib/types';
+import type { DocumentGroup, FormSummary, Page, ProcessSummary, Readiness, Service, ServiceCategory } from '@/lib/types';
 
 export default function ServicePage() {
   const t = useTranslations('config');
@@ -32,20 +32,21 @@ export default function ServicePage() {
   const readiness = useQuery({ queryKey: ['service-readiness', id], queryFn: () => api<Readiness>(`/services/${id}/readiness`) });
   const forms = useQuery({ queryKey: ['forms', 'all'], queryFn: () => api<Page<FormSummary>>('/forms?pageSize=100'), enabled: can('forms.view') });
   const processes = useQuery({ queryKey: ['processes', 'all'], queryFn: () => api<Page<ProcessSummary>>('/processes?pageSize=100'), enabled: can('processes.view') });
-  const [v, setV] = useState({ name: '', nameAr: '', description: '', category: 'CORPORATE' as ServiceCategory, formId: 'none', processId: 'none', sortOrder: 0 });
+  const groups = useQuery({ queryKey: ['document-groups'], queryFn: () => api<DocumentGroup[]>('/document-groups') });
+  const [v, setV] = useState({ name: '', nameAr: '', description: '', category: 'CORPORATE' as ServiceCategory, formId: 'none', processId: 'none', documentGroupId: 'none', sortOrder: 0 });
   const [dirty, setDirty] = useState(false);
   const [testing, setTesting] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     const s = svc.data;
-    if (s && !dirty) setV({ name: s.name, nameAr: s.nameAr ?? '', description: s.description ?? '', category: s.category, formId: s.formId ?? 'none', processId: s.processId ?? 'none', sortOrder: s.sortOrder });
+    if (s && !dirty) setV({ name: s.name, nameAr: s.nameAr ?? '', description: s.description ?? '', category: s.category, formId: s.formId ?? 'none', processId: s.processId ?? 'none', documentGroupId: s.documentGroupId ?? 'none', sortOrder: s.sortOrder });
   }, [svc.data, dirty]);
 
   const refresh = () => { setDirty(false); qc.invalidateQueries({ queryKey: ['service', id] }); qc.invalidateQueries({ queryKey: ['service-readiness', id] }); qc.invalidateQueries({ queryKey: ['services'] }); };
   const onError = (e: unknown) => toast.error(e instanceof ApiError ? e.message : t('error'));
   const save = useMutation({
-    mutationFn: () => api(`/services/${id}`, { method: 'PATCH', json: { name: v.name, nameAr: v.nameAr, description: v.description, category: v.category, formId: v.formId === 'none' ? null : v.formId, processId: v.processId === 'none' ? null : v.processId, sortOrder: v.sortOrder } }),
+    mutationFn: () => api(`/services/${id}`, { method: 'PATCH', json: { name: v.name, nameAr: v.nameAr, description: v.description, category: v.category, formId: v.formId === 'none' ? null : v.formId, processId: v.processId === 'none' ? null : v.processId, documentGroupId: v.documentGroupId === 'none' ? null : v.documentGroupId, sortOrder: v.sortOrder } }),
     onSuccess: () => { toast.success(t('saved')); refresh(); }, onError,
   });
   const toggle = useMutation({ mutationFn: (active: boolean) => api(`/services/${id}`, { method: 'PATCH', json: { active } }), onSuccess: () => { toast.success(t('saved')); refresh(); }, onError });
@@ -99,6 +100,15 @@ export default function ServicePage() {
                 </SelectContent>
               </Select>
             </Field>
+            <Field label={t('documentGroup')} hint={t('documentGroupHint')} className="sm:col-span-2">
+              <Select value={v.documentGroupId} onValueChange={(x) => set({ documentGroupId: x })} disabled={!editable}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">{t('noDocumentGroup')}</SelectItem>
+                  {groups.data?.map((g) => <SelectItem key={g.id} value={g.id}>{g.name} · {t('documentCount', { n: g.itemCount ?? g.items.length })}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </Field>
             <Field label={t('description')} htmlFor="d" className="sm:col-span-2"><Textarea id="d" rows={3} value={v.description} disabled={!editable} onChange={(e) => set({ description: e.target.value })} /></Field>
           </CardContent>
           {editable ? (
@@ -127,6 +137,7 @@ export default function ServicePage() {
           <CardFooter className="flex-wrap gap-3 text-xs">
             {s.formId ? <Link className="underline underline-offset-4" href={`/forms/${s.formId}`}>{t('openForm')}</Link> : null}
             {s.processId ? <Link className="underline underline-offset-4" href={`/processes/${s.processId}`}>{t('openProcess')}</Link> : null}
+            {s.documentGroupId ? <Link className="underline underline-offset-4" href={`/document-groups/${s.documentGroupId}`}>{t('openDocumentGroup')}</Link> : null}
           </CardFooter>
         </Card>
       </div>

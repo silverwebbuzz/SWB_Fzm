@@ -6,6 +6,7 @@ import { FilesService } from '../files/files';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PlatformPrisma, PrismaService } from '../prisma/prisma.service';
 import { TemplatesService } from '../templates/templates';
+import { TenantsService } from '../tenants/tenants';
 import { RequestContextBuilder } from './context';
 import { WORKFLOW_QUEUE, WorkflowEngine, WorkflowJob } from './engine';
 
@@ -27,6 +28,7 @@ export class WorkflowProcessor extends WorkerHost implements OnApplicationBootst
     private readonly files: FilesService,
     private readonly notifications: NotificationsService,
     private readonly contexts: RequestContextBuilder,
+    private readonly tenants: TenantsService,
     @InjectQueue(WORKFLOW_QUEUE) private readonly queue: Queue<WorkflowJob>,
   ) {
     super();
@@ -60,7 +62,7 @@ export class WorkflowProcessor extends WorkerHost implements OnApplicationBootst
       return;
     }
     const ctx = await this.contexts.build(d.requestId, d.kind === 'email' && d.comment ? { task: { comment: d.comment } } : {});
-    const out = this.templates.renderTemplate(tpl, ctx);
+    const out = this.templates.renderTemplate(tpl, ctx, d.kind === 'document' ? await this.tenants.branding() : {});
     const req = await this.prisma.request.findUniqueOrThrow({ where: { id: d.requestId }, select: { number: true, applicantEmail: true } });
 
     if (d.kind === 'document') {

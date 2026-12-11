@@ -17,8 +17,8 @@ export class MailProcessor extends WorkerHost {
   });
 
   async process(job: Job<MailJob>) {
-    const { to, subject, text, html } = job.data;
-    await this.transport.sendMail({ from: config.MAIL_FROM, to, subject, text, html });
+    const { to, subject, text, html, from, replyTo } = job.data;
+    await this.transport.sendMail({ from: from ?? config.MAIL_FROM, replyTo, to, subject, text, html });
     this.log.log(`Mail sent to ${to}: ${subject}`);
   }
 }

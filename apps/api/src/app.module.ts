@@ -20,6 +20,8 @@ import { MastersModule } from './masters/masters.controller';
 import { TemplatesModule } from './templates/templates';
 import { TenantsModule } from './tenants/tenants';
 import { WorkflowModule } from './workflow/requests';
+import { RiskModule } from './risk/risk';
+import { ConfigCoreModule } from './config-core/config-core';
 
 @Module({
   imports: [
@@ -41,6 +43,8 @@ import { WorkflowModule } from './workflow/requests';
     TemplatesModule,
     FormsModule,
     WorkflowModule,
+    RiskModule,
+    ConfigCoreModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },

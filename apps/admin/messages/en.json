@@ -21,7 +21,8 @@
       "work": "Work",
       "people": "People & access",
       "configuration": "Configuration",
-      "oversight": "Oversight"
+      "oversight": "Oversight",
+      "compliance": "Compliance"
     },
     "dashboard": "Dashboard",
     "tasks": "Tasks",
@@ -40,7 +41,11 @@
     "services": "Services",
     "queues": "Queues",
     "forms": "Forms",
-    "settings": "Settings"
+    "settings": "Settings",
+    "initialProcesses": "Initial processes",
+    "documentGroups": "Document groups",
+    "recordFields": "Record fields",
+    "risk": "Risk configuration"
   },
   "topbar": {
     "toggleSidebar": "Toggle sidebar",
@@ -128,7 +133,7 @@
     "inactive": "Deactivated",
     "onLeave": "On leave today",
     "auditToday": "Audit events today",
-    "recentActivity": "Recent activity",
+    "recentActivity": "Audit trail",
     "viewAudit": "Audit log",
     "system": "System",
     "noActivity": "No activity yet.",
@@ -150,7 +155,24 @@
     "inProgress": "Requests in progress",
     "needMoreInfo": "Need more information",
     "completedRequests": "Completed requests",
-    "draftRequests": "Draft requests"
+    "draftRequests": "Draft requests",
+    "hello": "Hello, {name}",
+    "myTasks": "My tasks",
+    "tasksOnHold": "Tasks on hold",
+    "teamTasks": "Team tasks",
+    "myOverdue": "My overdue",
+    "openTasksTitle": "Open tasks",
+    "viewAll": "View all",
+    "col": {
+      "task": "Task",
+      "applicant": "Applicant",
+      "due": "Due",
+      "assignee": "Assignee"
+    },
+    "unassigned": "Unassigned",
+    "noOpenTasks": "No open tasks in your queues.",
+    "teamActivity": "Team activity",
+    "noTeamActivity": "Nothing has happened on your team’s requests yet."
   },
   "users": {
     "title": "Staff users",
@@ -494,7 +516,17 @@
     "deleteDraft": "Delete draft",
     "deleteDraftTitle": "Delete this draft?",
     "deleteDraftBody": "The draft and its answers are removed. This cannot be undone.",
-    "draftDeleted": "Draft deleted"
+    "draftDeleted": "Draft deleted",
+    "documentsOnly": "Required documents only (the service has no form)",
+    "note": "Note",
+    "addNote": "Add note",
+    "noteAdded": "Note added",
+    "notePlaceholder": "Add an internal note…",
+    "noteCategory": "Note category",
+    "noteSubcategory": "Note subcategory",
+    "noCategory": "No category",
+    "noSubcategory": "No subcategory",
+    "noteHint": "Notes are internal: the applicant never sees them."
   },
   "formRenderer": {
     "choose": "Choose…",
@@ -643,7 +675,26 @@
     "workdays": "Working days",
     "dayStart": "Day starts",
     "dayEnd": "Day ends",
-    "holidaysHint": "Public holidays come from the Holidays master list."
+    "holidaysHint": "Public holidays come from the Holidays master list.",
+    "documentGroup": "Required documents",
+    "documentGroupHint": "Uploads added to the end of the form. A request keeps the list it started with.",
+    "noDocumentGroup": "No required documents",
+    "documentCount": "{n, plural, one {# document} other {# documents}}",
+    "openDocumentGroup": "Open document group",
+    "emailTitle": "Email configuration",
+    "emailHint": "How emails to applicants and staff are sent.",
+    "mailFromName": "Sender name",
+    "mailFromNameHint": "Shown as the sender. The address comes from the server settings.",
+    "mailReplyTo": "Reply-to address",
+    "mailReplyToHint": "Replies from applicants go here. Leave empty to use the sender address.",
+    "layoutTitle": "Document header and footer",
+    "layoutHint": "HTML placed at the top and bottom of every generated PDF. Leave empty for the standard layout.",
+    "documentHeader": "Header (HTML)",
+    "documentFooter": "Footer (HTML)",
+    "headerPlaceholder": "For example, the letterhead with your logo and address",
+    "footerPlaceholder": "For example, the registered address and a reference line",
+    "layoutVars": "Variables work here too, for example '{{ tenant.name }}', '{{ request.number }}' and '{{ today | date }}'.",
+    "layoutPreview": "Preview with a document template"
   },
   "builder": {
     "key": "Key",
@@ -849,7 +900,27 @@
     "reservedKey": "This key is reserved. Choose another.",
     "deleteType": "Delete this list",
     "deleteTypeHint": "Only possible when it has no items and no other list points to it.",
-    "deleteTypeBody": "{name} is deleted. This cannot be undone."
+    "deleteTypeBody": "{name} is deleted. This cannot be undone.",
+    "sectionLabel": "Section",
+    "searchTypes": "Search master lists",
+    "noMatch": "No master list matches your search",
+    "section": {
+      "ACTIVITY": "Activity management",
+      "GENERAL": "General",
+      "PEOPLE": "People",
+      "DOCUMENTS": "Documents",
+      "NOTES": "Notes and reasons",
+      "CMS": "FAQ, CMS and enquiries",
+      "BANKING": "Banking",
+      "OTHER": "Others",
+      "TEMPLATES": "Templates"
+    },
+    "tpl": {
+      "DOCUMENT": "Document templates",
+      "EMAIL": "Email templates",
+      "WHATSAPP": "WhatsApp templates"
+    },
+    "tplHint": "Opens the templates list"
   },
   "templates": {
     "activeHint": "Active. Inactive templates are skipped when a process would use them.",
@@ -872,5 +943,163 @@
     "formFieldsUsed": "Form fields used: {names}.",
     "deleteTitle": "Delete template?",
     "deleteBody": "{name} is deleted. Templates used by a published process cannot be deleted."
+  },
+  "docs": {
+    "title": "Document groups",
+    "subtitle": "Sets of documents a service asks applicants to upload (passport copy, lease, NOC …).",
+    "new": "New document group",
+    "newHint": "Add the documents on the next page, then choose the group on a service.",
+    "group": "Group",
+    "documents": "Documents",
+    "usedBy": "Used by services",
+    "notUsed": "Not used",
+    "updated": "Updated",
+    "none": "No document groups yet",
+    "noneHint": "Create one, then attach it to a service.",
+    "documentsHint": "Each document becomes an upload at the end of the service’s form, in this order. Required documents must be uploaded before the request can be submitted.",
+    "documentType": "Document",
+    "note": "Note for the applicant",
+    "notePlaceholder": "Optional, for example: colour copy",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "required": "Required",
+    "asksExpiry": "Asks for expiry date",
+    "inactiveType": "Inactive document type: left out of new requests",
+    "accept": {
+      "PDF": "PDF only",
+      "IMAGE": "Image only",
+      "PDF_IMAGE": "PDF or image"
+    },
+    "empty": "No documents in this group yet.",
+    "addDocument": "Add document",
+    "duplicate": "This document is already in the group",
+    "typesHint": "Document types, accepted files and expiry dates are set in the masters.",
+    "manageTypes": "Manage document types",
+    "pinnedHint": "Changes apply to requests started from now on.",
+    "notUsedHint": "Choose this group on a service’s page to use it.",
+    "deleteTitle": "Delete document group",
+    "deleteBody": "Delete {name}? Services must stop using it first."
+  },
+  "initial": {
+    "title": "Initial processes",
+    "subtitle": "The service that starts each customer journey. The customer portal opens these services when it arrives.",
+    "journey": "Customer journey",
+    "service": "Starts with service",
+    "usedFrom": "Used from",
+    "phase": "Phase {n}",
+    "notSet": "Not set",
+    "open": "Open",
+    "hint": "Services can be changed at any time; requests already started keep their own process.",
+    "entry": {
+      "NAME_RESERVATION": "Name reservation",
+      "COMPANY_FORMATION": "New company (formation)",
+      "LICENCE_RENEWAL": "Licence renewal",
+      "LICENCE_AMENDMENT": "Licence amendment",
+      "COMPANY_DEREGISTRATION": "Deregistration",
+      "EMPLOYEE_VISA": "New employee visa",
+      "VISA_RENEWAL": "Visa renewal",
+      "VISA_CANCELLATION": "Visa cancellation"
+    }
+  },
+  "records": {
+    "title": "Record fields",
+    "subtitle": "Extra fields kept on company and employee records, on top of the standard ones.",
+    "entity": {
+      "COMPANY": "Company fields",
+      "EMPLOYEE": "Employee fields"
+    },
+    "hint": {
+      "COMPANY": "Shown on the company register from Phase 4.",
+      "EMPLOYEE": "Shown on employee records from Phase 5."
+    },
+    "groupUpdate": "Group update",
+    "groupUpdateHint": "Fields marked “Group update” can be changed for many records at once."
+  },
+  "risk": {
+    "title": "Risk configuration",
+    "subtitle": "How company and visa risk is scored, which category it falls in, and what happens next.",
+    "company": "Company risk",
+    "visa": "Visa risk",
+    "factors": "Risk factors",
+    "factorsHint": "Each factor gives a level (low, medium, high). The weights decide how much each one counts.",
+    "weight": "Weight",
+    "share": "Share",
+    "on": "On",
+    "factor": {
+      "title": "Factor",
+      "country": "Shareholder and UBO countries",
+      "activity": "Business activities",
+      "legal_form": "Legal form",
+      "screening": "Screening (World-Check)",
+      "nationality": "Nationality",
+      "designation": "Designation (profession)",
+      "sponsor": "Sponsoring company"
+    },
+    "scoring": "Scoring and categories",
+    "scoringHint": "Levels turn into points; the weighted average (0-100) decides the category.",
+    "pointsFor": "{level} points",
+    "unrated": "Items with no risk level",
+    "unratedHint": "For master items whose risk level is empty.",
+    "ignore": "Leave out",
+    "countAs": "Count as {level}",
+    "category": "Category",
+    "categoryAr": "Category (Arabic)",
+    "upTo": "Score up to",
+    "actionLabel": "Action",
+    "review": "Review every (months)",
+    "forceTop": "Any high factor puts the record in the highest category",
+    "level": {
+      "LOW": "Low",
+      "MEDIUM": "Medium",
+      "HIGH": "High"
+    },
+    "action": {
+      "STANDARD": "Standard review",
+      "EDD": "Enhanced due diligence",
+      "SECURITY_APPROVAL": "Security approval",
+      "REJECT": "Reject"
+    },
+    "screening": "Screening (World-Check)",
+    "screeningHint": "Settings for name screening. The World-Check connection itself arrives in Phase 7.",
+    "matchThreshold": "Possible match from (strength)",
+    "autoClear": "Clear automatically below",
+    "rescreen": "Rescreen every (months)",
+    "ongoing": "Ongoing screening",
+    "usingDefaults": "Using the default configuration.",
+    "integrationNote": "Saved. New calculations use these rules.",
+    "save": "Save",
+    "saved": "Risk configuration saved",
+    "error": "Something went wrong",
+    "calculator": "Risk calculator",
+    "calculatorHint": "Try the saved rules on an example.",
+    "calculate": "Calculate",
+    "notGiven": "Not given",
+    "in": {
+      "countries": "Shareholder and UBO countries",
+      "activities": "Activities",
+      "legalForm": "Legal form",
+      "nationality": "Nationality",
+      "designation": "Designation",
+      "sponsor": "Sponsor company risk",
+      "screening": "Screening result"
+    },
+    "screen": {
+      "NO_MATCH": "No match",
+      "POSSIBLE": "Possible match",
+      "CONFIRMED": "Confirmed match"
+    },
+    "score": "Score",
+    "reviewEvery": "review every {n} months",
+    "forcedNote": "Moved to the highest category because a factor is high.",
+    "notCounted": "not counted",
+    "source": {
+      "country": "Countries → risk level (highest of all)",
+      "activity": "Business activities → risk level (highest of all)",
+      "legal_form": "Legal forms → risk level",
+      "screening": "No match = low, possible match = medium, confirmed match = high",
+      "nationality": "Countries → risk level",
+      "designation": "Designations → risk level",
+      "sponsor": "The company’s own risk category"
+    }
   }
 }

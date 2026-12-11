@@ -238,6 +238,8 @@ model MasterType {
   /// Field definitions beyond code/name: [{ key, label, type, required, options, refType, ... }].
   fields      Json     @default("[]")
   isSystem    Boolean  @default(false)
+  /// Group on the masters page: ACTIVITY, GENERAL, PEOPLE, DOCUMENTS, NOTES, CMS, BANKING, OTHER.
+  section     String   @default("OTHER")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -353,6 +355,9 @@ model Service {
   form        Form?           @relation(fields: [formId], references: [id], onDelete: SetNull)
   processId   String?         @db.Uuid
   process     Process?        @relation(fields: [processId], references: [id], onDelete: SetNull)
+  /// Documents the applicant must upload, added to the form as a last section.
+  documentGroupId String?        @db.Uuid
+  documentGroup   DocumentGroup? @relation(fields: [documentGroupId], references: [id], onDelete: SetNull)
   active      Boolean         @default(false)
   sortOrder   Int             @default(0)
   createdAt   DateTime        @default(now())
@@ -360,6 +365,51 @@ model Service {
   requests    Request[]
 
   @@unique([tenantId, code])
+}
+
+/// A set of documents an applicant must upload (passport copy, lease, NOC ...). Items point at
+/// "document_type" master items: [{ documentTypeId, required, note }].
+model DocumentGroup {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  code        String
+  name        String
+  nameAr      String?
+  description String?
+  items       Json      @default("[]")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  services    Service[]
+
+  @@unique([tenantId, code])
+}
+
+/// Extra fields on company and employee records (Manage employee fields). Same field model as masters.
+/// groupUpdate lists the fields staff may change for many records at once.
+model CustomFieldSet {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  /// COMPANY or EMPLOYEE
+  entity      String
+  fields      Json     @default("[]")
+  groupUpdate String[]
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, entity])
+}
+
+// ---------------------------------------------------------------- M14 Risk configuration
+
+/// Risk scoring rules for one subject (COMPANY or VISA): factor weights, level points,
+/// categories and screening settings. Validated by src/risk/model.ts.
+model RiskConfig {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  subject   String
+  config    Json
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, subject])
 }
 
 // ---------------------------------------------------------------- M03 Process engine
@@ -437,6 +487,8 @@ model Request {
   data             Json           @default("{}")
   /// While NEED_MORE_INFO: the fields the applicant must change (empty = any field).
   returnedFields   String[]
+  /// Required documents pinned when the request was started (from the service's document group).
+  checklist        Json?
   applicantName    String
   applicantEmail   String?
   /// Staff user who raised it (test runs and requests filed on a customer's behalf).

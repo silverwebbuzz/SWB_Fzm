@@ -2,9 +2,9 @@
 import { useQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import { FileText, Plus } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import { DataTable } from '@/components/common/data-table';
 import { EmptyState, PageHeader } from '@/components/common/page-header';
 import { CHANNELS } from '@/components/config/constants';
@@ -18,12 +18,13 @@ import { api, qs } from '@/lib/api';
 import { useDates } from '@/lib/format';
 import type { Page, Template } from '@/lib/types';
 
-export default function TemplatesPage() {
+function TemplatesPageInner() {
   const t = useTranslations('config');
   const router = useRouter();
   const can = useCan();
   const { date } = useDates();
-  const [channel, setChannel] = useState('all');
+  const params = useSearchParams();
+  const [channel, setChannel] = useState(() => params.get('channel') ?? 'all');
   const [creating, setCreating] = useState(false);
   const list = useQuery({ queryKey: ['templates', channel], queryFn: () => api<Page<Template>>(`/templates${qs({ pageSize: 100, channel: channel === 'all' ? undefined : channel })}`) });
   const columns = useMemo<ColumnDef<Template, unknown>[]>(() => [
@@ -52,4 +53,8 @@ export default function TemplatesPage() {
         choice={{ name: 'channel', label: t('col.channel'), options: CHANNELS.map((c) => ({ value: c, label: t(`channel.${c}`) })) }} />
     </>
   );
+}
+
+export default function TemplatesPage() {
+  return <Suspense><TemplatesPageInner /></Suspense>;
 }

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PlatformPrisma, PrismaService } from '../prisma/prisma.service';
 import { requireTenantId } from '../common/request-context';
 import { TenantsService } from '../tenants/tenants';
-import { allFields, FormSchema } from '../forms/schema';
+import { allFields, FormSchema, withChecklist } from '../forms/schema';
 import { ProcessDefinition } from '../processes/definition';
 import type { TemplateContext } from '../templates/render';
 import { stageOf } from './engine';
@@ -15,7 +15,7 @@ export class RequestContextBuilder {
   async build(requestId: string, extra: TemplateContext = {}): Promise<TemplateContext> {
     const req = await this.prisma.request.findUniqueOrThrow({ where: { id: requestId }, include: { service: true, formVersion: true, processVersion: true } });
     const tenant = await this.platform.tenant.findUniqueOrThrow({ where: { id: requireTenantId() } });
-    const schema = (req.formVersion?.schema as unknown as FormSchema) ?? { sections: [] };
+    const schema = withChecklist(req.formVersion?.schema as unknown as FormSchema, req.checklist);
     const raw = req.data as Record<string, unknown>;
     const data: Record<string, unknown> = {};
 

@@ -31,6 +31,8 @@ export const PERMISSIONS = {
   REQUESTS_CANCEL: 'requests.cancel',
   TASKS_WORK: 'tasks.work',
   TASKS_MANAGE: 'tasks.manage',
+  RISK_VIEW: 'risk.view',
+  RISK_MANAGE: 'risk.manage',
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -48,7 +50,7 @@ export const PERMISSION_CATALOG: { code: PermissionCode; module: string; descrip
   { code: 'leaves.manage', module: 'Leaves', description: 'Add and remove staff leave' },
   { code: 'audit.view', module: 'Audit log', description: 'See the audit log' },
   { code: 'files.view_all', module: 'Files', description: 'Download files uploaded by anyone' },
-  { code: 'settings.manage', module: 'Organisation', description: 'Change the organisation name and working calendar' },
+  { code: 'settings.manage', module: 'Organisation', description: 'Change the organisation name, working calendar, email sender, document layout and initial processes' },
   { code: 'masters.view', module: 'Masters', description: 'See master data (activities, countries, holidays …)' },
   { code: 'masters.manage', module: 'Masters', description: 'Add, edit, import and retire master data, and create custom master types' },
   { code: 'templates.view', module: 'Templates', description: 'See document, email and WhatsApp templates' },
@@ -64,6 +66,8 @@ export const PERMISSION_CATALOG: { code: PermissionCode; module: string; descrip
   { code: 'requests.cancel', module: 'Requests', description: 'Cancel requests' },
   { code: 'tasks.work', module: 'Tasks', description: 'Work on tasks: see own and queue tasks, claim, complete, return for information' },
   { code: 'tasks.manage', module: 'Tasks', description: 'See every queue and reassign any task' },
+  { code: 'risk.view', module: 'Risk', description: 'See the risk configuration and use the risk calculator' },
+  { code: 'risk.manage', module: 'Risk', description: 'Change company and visa risk scoring and screening settings' },
 ];
 
 export const SUPER_ADMIN_ROLE = 'super_admin';

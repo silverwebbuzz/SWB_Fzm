@@ -1,6 +1,7 @@
 import { Transform, Type } from 'class-transformer';
-import { IsArray, IsBoolean, IsInt, IsObject, IsOptional, IsString, Length, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Length, Matches, Max, MaxLength, Min } from 'class-validator';
 import { PageQuery } from '../common/pagination';
+import { MASTER_SECTIONS } from './system-types';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const bool = ({ value }: { value: unknown }) => (value === 'true' ? true : value === 'false' ? false : value);
@@ -10,6 +11,7 @@ export class MasterTypeDto {
   @Transform(trim) @IsString() @Length(2, 80) name: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(80) nameAr?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(300) description?: string;
+  @IsOptional() @IsIn(MASTER_SECTIONS) section?: string;
   /** Validated in detail by masterFieldsSchema. */
   @IsOptional() @IsArray() fields?: unknown[];
 }
@@ -18,6 +20,7 @@ export class UpdateMasterTypeDto {
   @IsOptional() @Transform(trim) @IsString() @Length(2, 80) name?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(80) nameAr?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(300) description?: string;
+  @IsOptional() @IsIn(MASTER_SECTIONS) section?: string;
   @IsOptional() @IsArray() fields?: unknown[];
 }
 

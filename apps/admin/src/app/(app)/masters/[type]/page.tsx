@@ -9,22 +9,21 @@ import { toast } from 'sonner';
 import { DataTable } from '@/components/common/data-table';
 import { Field } from '@/components/common/field';
 import { MasterPicker } from '@/components/common/master-picker';
+import { FieldList } from '@/components/config/fields-editor';
 import { EmptyState, PageHeader } from '@/components/common/page-header';
 import { useCan } from '@/components/session';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Checkbox, Skeleton, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/controls';
+import { Skeleton, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/controls';
 import { ConfirmDialog, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input, Textarea } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api, ApiError, qs } from '@/lib/api';
 import { useDates } from '@/lib/format';
-import type { MasterField, MasterFieldType, MasterItem, MasterType, Option, Page } from '@/lib/types';
+import { MASTER_SECTIONS, type MasterField, type MasterItem, type MasterSection, type MasterType, type Page } from '@/lib/types';
 import { useDebounced } from '@/lib/use-debounce';
 
-const FIELD_TYPES: MasterFieldType[] = ['text', 'textarea', 'number', 'money', 'boolean', 'date', 'select', 'reference'];
-const RESERVED = ['id', 'code', 'name', 'nameAr', 'active', 'sortOrder', 'createdAt', 'updatedAt'];
 interface ImportResult { created: number; updated: number; errors: { row: number; message: string }[]; dryRun: boolean }
 
 function AttributeInput({ f, value, onChange, id }: { f: MasterField; value: unknown; onChange: (v: unknown) => void; id: string }) {
@@ -173,20 +172,17 @@ function ImportDialog({ type, open, onOpenChange }: { type: MasterType; open: bo
 
 function FieldsEditor({ type, types }: { type: MasterType; types: MasterType[] }) {
   const t = useTranslations('masters');
-  const tb = useTranslations('builder');
   const tc = useTranslations('config');
   const qc = useQueryClient();
   const can = useCan();
   const readOnly = type.isSystem || !can('masters.manage');
   const [fields, setFields] = useState<MasterField[]>(() => structuredClone(type.fields));
-  const [meta, setMeta] = useState({ name: type.name, nameAr: type.nameAr ?? '', description: type.description ?? '' });
-  const set = (i: number, patch: Partial<MasterField>) => setFields(fields.map((f, j) => (j === i ? { ...f, ...patch } : f)));
+  const [meta, setMeta] = useState({ name: type.name, nameAr: type.nameAr ?? '', description: type.description ?? '', section: type.section });
   const save = useMutation({
-    mutationFn: () => api<MasterType>(`/masters/types/${type.key}`, { method: 'PATCH', json: { ...meta, ...(type.isSystem ? {} : { fields }) } }),
+    mutationFn: () => api<MasterType>(`/masters/types/${type.key}`, { method: 'PATCH', json: type.isSystem ? { name: meta.name, nameAr: meta.nameAr, description: meta.description } : { ...meta, fields } }),
     onSuccess: () => { toast.success(tc('saved')); qc.invalidateQueries({ queryKey: ['master-types'] }); qc.invalidateQueries({ queryKey: ['master-type', type.key] }); },
     onError: (e) => toast.error(e instanceof ApiError ? e.message : tc('error')),
   });
-  const setOptions = (i: number, options: Option[]) => set(i, { options });
   return (
     <div className="space-y-6">
       <Card>
@@ -195,6 +191,12 @@ function FieldsEditor({ type, types }: { type: MasterType; types: MasterType[] }
           <Field label={tc('name')}><Input value={meta.name} disabled={!can('masters.manage')} onChange={(e) => setMeta({ ...meta, name: e.target.value })} /></Field>
           <Field label={tc('nameAr')}><Input dir="rtl" value={meta.nameAr} disabled={!can('masters.manage')} onChange={(e) => setMeta({ ...meta, nameAr: e.target.value })} /></Field>
           <Field label={tc('description')} className="sm:col-span-2"><Input value={meta.description} disabled={!can('masters.manage')} onChange={(e) => setMeta({ ...meta, description: e.target.value })} /></Field>
+          <Field label={t('sectionLabel')}>
+            <Select value={meta.section} disabled={type.isSystem || !can('masters.manage')} onValueChange={(v) => setMeta({ ...meta, section: v as MasterSection })}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>{MASTER_SECTIONS.map((x) => <SelectItem key={x} value={x}>{t(`section.${x}`)}</SelectItem>)}</SelectContent>
+            </Select>
+          </Field>
         </CardContent>
       </Card>
       <Card>
@@ -203,51 +205,7 @@ function FieldsEditor({ type, types }: { type: MasterType; types: MasterType[] }
           <CardDescription>{type.isSystem ? t('systemFieldsHint') : t('fieldsHint')}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          {fields.map((f, i) => (
-            <div key={i} className="grid gap-3 rounded-lg border p-3 sm:grid-cols-12">
-              <Field label={tb('label')} className="sm:col-span-3"><Input value={f.label} disabled={readOnly} onChange={(e) => set(i, { label: e.target.value })} /></Field>
-              <Field label={tb('labelAr')} className="sm:col-span-3"><Input dir="rtl" value={f.labelAr ?? ''} disabled={readOnly} onChange={(e) => set(i, { labelAr: e.target.value || undefined })} /></Field>
-              <Field label={tb('key')} className="sm:col-span-2"><Input dir="ltr" className="font-mono" value={f.key} disabled={readOnly} onChange={(e) => set(i, { key: e.target.value.replace(/[^A-Za-z0-9_]/g, '').slice(0, 40) })} /></Field>
-              <Field label={tb('typeLabel')} className="sm:col-span-3">
-                <Select value={f.type} disabled={readOnly} onValueChange={(v) => set(i, { type: v as MasterFieldType, options: v === 'select' ? f.options ?? [] : undefined, refType: v === 'reference' ? f.refType : undefined })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>{FIELD_TYPES.map((x) => <SelectItem key={x} value={x}>{t(`fieldType.${x}`)}</SelectItem>)}</SelectContent>
-                </Select>
-              </Field>
-              <div className="flex items-end justify-end sm:col-span-1">
-                {!readOnly ? <Button variant="ghost" size="icon-sm" onClick={() => setFields(fields.filter((_, j) => j !== i))} aria-label={tb('remove')}><Trash2 /></Button> : null}
-              </div>
-              {f.type === 'reference' ? (
-                <Field label={t('refType')} className="sm:col-span-6">
-                  <Select value={f.refType || undefined} disabled={readOnly} onValueChange={(v) => set(i, { refType: v })}>
-                    <SelectTrigger><SelectValue placeholder={t('choose')} /></SelectTrigger>
-                    <SelectContent>{types.map((x) => <SelectItem key={x.key} value={x.key}>{x.name}</SelectItem>)}</SelectContent>
-                  </Select>
-                </Field>
-              ) : null}
-              {f.type === 'select' ? (
-                <Field label={tb('options')} hint={t('optionsHint')} className="sm:col-span-12">
-                  <Textarea rows={3} dir="ltr" className="font-mono text-xs" disabled={readOnly}
-                    value={(f.options ?? []).map((o) => (o.label === o.value ? o.value : `${o.value}=${o.label}`)).join('\n')}
-                    onChange={(e) => setOptions(i, e.target.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [v, ...rest] = l.split('='); return { value: v.trim(), label: (rest.join('=') || v).trim() }; }))} />
-                </Field>
-              ) : null}
-              <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm sm:col-span-12">
-                <label className="flex items-center gap-2"><Checkbox checked={!!f.required} disabled={readOnly} onCheckedChange={(c) => set(i, { required: !!c || undefined })} />{tb('required')}</label>
-                <label className="flex items-center gap-2"><Checkbox checked={!!f.inList} disabled={readOnly} onCheckedChange={(c) => set(i, { inList: !!c || undefined })} />{t('inList')}</label>
-                {RESERVED.includes(f.key) ? <span className="font-medium">{t('reservedKey')}</span> : null}
-              </div>
-            </div>
-          ))}
-          {!fields.length ? <p className="py-4 text-center text-sm text-muted-foreground">{t('noFields')}</p> : null}
-          {!readOnly ? (
-            <Button variant="outline" size="sm" onClick={() => {
-              const taken = fields.map((f) => f.key);
-              let key = 'field';
-              for (let n = 2; taken.includes(key); n++) key = `field${n}`;
-              setFields([...fields, { key, label: tb('newField'), type: 'text', inList: true }]);
-            }}><Plus />{tb('addField')}</Button>
-          ) : null}
+          <FieldList fields={fields} onChange={setFields} readOnly={readOnly} types={types} />
         </CardContent>
       </Card>
       {can('masters.manage') ? <div className="flex justify-end"><Button onClick={() => save.mutate()} disabled={save.isPending}>{tc('save')}</Button></div> : null}

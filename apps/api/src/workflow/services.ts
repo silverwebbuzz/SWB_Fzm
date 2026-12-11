@@ -24,6 +24,7 @@ class ServiceDto {
   @IsEnum(ServiceCategory) category: ServiceCategory;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() formId?: string | null;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() processId?: string | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() documentGroupId?: string | null;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(10000) sortOrder?: number;
 }
 
@@ -34,6 +35,7 @@ class UpdateServiceDto {
   @IsOptional() @IsEnum(ServiceCategory) category?: ServiceCategory;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() formId?: string | null;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() processId?: string | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() documentGroupId?: string | null;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(10000) sortOrder?: number;
   @IsOptional() @IsBoolean() active?: boolean;
 }
@@ -69,23 +71,24 @@ export class ServicesService {
   }
 
   async get(id: string) {
-    const s = await this.prisma.service.findUnique({ where: { id }, include: { form: { select: { id: true, name: true } }, process: { select: { id: true, name: true } } } });
+    const s = await this.prisma.service.findUnique({ where: { id }, include: { form: { select: { id: true, name: true } }, process: { select: { id: true, name: true } }, documentGroup: { select: { id: true, name: true } } } });
     if (!s) throw new NotFoundException('Service not found');
     return s;
   }
 
-  private async checkLinks(formId?: string | null, processId?: string | null) {
+  private async checkLinks(formId?: string | null, processId?: string | null, documentGroupId?: string | null) {
+    if (documentGroupId && !(await this.prisma.documentGroup.findUnique({ where: { id: documentGroupId } }))) throw new BadRequestException('Document group not found');
     if (formId && !(await this.prisma.form.findUnique({ where: { id: formId } }))) throw new BadRequestException('Form not found');
     if (processId && !(await this.prisma.process.findUnique({ where: { id: processId } }))) throw new BadRequestException('Process not found');
   }
 
   async create(dto: ServiceDto) {
-    await this.checkLinks(dto.formId, dto.processId);
+    await this.checkLinks(dto.formId, dto.processId, dto.documentGroupId);
     if (await this.prisma.service.findFirst({ where: { code: dto.code } })) throw new ConflictException('A service with this code already exists');
     const s = await this.prisma.service.create({
       data: {
         tenantId: requireTenantId(), code: dto.code, name: dto.name, nameAr: dto.nameAr || null, description: dto.description || null,
-        category: dto.category, formId: dto.formId ?? null, processId: dto.processId ?? null, sortOrder: dto.sortOrder ?? 0, active: false,
+        category: dto.category, formId: dto.formId ?? null, processId: dto.processId ?? null, documentGroupId: dto.documentGroupId ?? null, sortOrder: dto.sortOrder ?? 0, active: false,
       },
     });
     await this.audit.record({ action: 'service.created', entityType: 'Service', entityId: s.id, summary: `Created service ${s.name}`, after: dto });
@@ -94,14 +97,14 @@ export class ServicesService {
 
   async update(id: string, dto: UpdateServiceDto) {
     const before = await this.get(id);
-    await this.checkLinks(dto.formId, dto.processId);
+    await this.checkLinks(dto.formId, dto.processId, dto.documentGroupId);
     const linksChanged = (dto.formId !== undefined && dto.formId !== before.formId) || (dto.processId !== undefined && dto.processId !== before.processId);
     if (before.active && linksChanged && dto.active !== false) throw new BadRequestException('Deactivate the service before changing its form or process');
     await this.prisma.service.update({
       where: { id },
       data: {
         name: dto.name, nameAr: dto.nameAr === undefined ? undefined : dto.nameAr || null, description: dto.description === undefined ? undefined : dto.description || null,
-        category: dto.category, formId: dto.formId, processId: dto.processId, sortOrder: dto.sortOrder,
+        category: dto.category, formId: dto.formId, processId: dto.processId, documentGroupId: dto.documentGroupId, sortOrder: dto.sortOrder,
         active: dto.active === false ? false : undefined,
       },
     });
@@ -138,6 +141,12 @@ export class ServicesService {
     if (s.formId) add('Form published', !!fv, fv ? `version ${fv.version}` : 'publish a version of the form');
     add('Process chosen', !!s.processId, s.processId ? undefined : 'choose a process');
     if (s.processId) add('Process published', !!pv, pv ? `version ${pv.version}` : 'publish a version of the process');
+    if (s.documentGroupId) {
+      const group = await this.prisma.documentGroup.findUnique({ where: { id: s.documentGroupId } });
+      const items = (group?.items ?? []) as { documentTypeId: string }[];
+      const active = await this.prisma.masterItem.count({ where: { typeKey: 'document_type', active: true, id: { in: items.map((i) => i.documentTypeId) } } });
+      add('Document group has documents', active > 0, `${active} of ${items.length} document type(s) active`, false);
+    }
 
     if (pv) {
       const def = pv.definition as unknown as ProcessDefinition;

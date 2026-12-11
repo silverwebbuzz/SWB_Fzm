@@ -1,6 +1,6 @@
 'use client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, Check, FileText, Hand, Send, Trash2, Undo2, UserRoundCog } from 'lucide-react';
+import { Ban, Check, FileText, Hand, Send, StickyNote, Trash2, Undo2, UserRoundCog } from 'lucide-react';
 import { useParams, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
@@ -15,10 +15,55 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Checkbox, Skeleton } from '@/components/ui/controls';
 import { ConfirmDialog, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/input';
-import { api, ApiError } from '@/lib/api';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { api, ApiError, qs } from '@/lib/api';
 import { useDates } from '@/lib/format';
-import type { RequestDetail, RequestEvent, RequestTask, TaskAction } from '@/lib/types';
+import type { MasterItem, MasterOption, Page, RequestDetail, RequestEvent, RequestTask, TaskAction } from '@/lib/types';
 import { cn, fullName } from '@/lib/utils';
+
+function NoteForm({ requestId }: { requestId: string }) {
+  const t = useTranslations('work');
+  const qc = useQueryClient();
+  const [body, setBody] = useState('');
+  const [categoryId, setCategoryId] = useState('none');
+  const [subcategoryId, setSubcategoryId] = useState('none');
+  const cats = useQuery({ queryKey: ['master-options', 'note_category'], queryFn: () => api<MasterOption[]>('/masters/note_category/options'), staleTime: 5 * 60_000 });
+  const subs = useQuery({
+    queryKey: ['note-subcategories', categoryId],
+    queryFn: () => api<Page<MasterItem>>(`/masters/note_subcategory/items${qs({ filterField: 'categoryId', filterValue: categoryId, active: true, pageSize: 100 })}`),
+    enabled: categoryId !== 'none',
+  });
+  const add = useMutation({
+    mutationFn: () => api(`/requests/${requestId}/notes`, { method: 'POST', json: { body, categoryId: categoryId === 'none' ? undefined : categoryId, subcategoryId: subcategoryId === 'none' ? undefined : subcategoryId } }),
+    onSuccess: () => { setBody(''); toast.success(t('noteAdded')); qc.invalidateQueries({ queryKey: ['request-events', requestId] }); },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : t('error')),
+  });
+  return (
+    <form className="space-y-2 border-b px-5 py-4" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
+      <Textarea rows={2} placeholder={t('notePlaceholder')} value={body} maxLength={2000} onChange={(e) => setBody(e.target.value)} aria-label={t('addNote')} />
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={categoryId} onValueChange={(v) => { setCategoryId(v); setSubcategoryId('none'); }}>
+          <SelectTrigger className="h-8 w-44" aria-label={t('noteCategory')}><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">{t('noCategory')}</SelectItem>
+            {cats.data?.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        {categoryId !== 'none' && subs.data?.items.length ? (
+          <Select value={subcategoryId} onValueChange={setSubcategoryId}>
+            <SelectTrigger className="h-8 w-44" aria-label={t('noteSubcategory')}><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">{t('noSubcategory')}</SelectItem>
+              {subs.data.items.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        ) : null}
+        <Button type="submit" size="sm" className="ms-auto" disabled={body.trim().length < 2 || add.isPending}><StickyNote />{t('addNote')}</Button>
+      </div>
+      <p className="text-[11px] text-muted-foreground">{t('noteHint')}</p>
+    </form>
+  );
+}
 
 interface Candidate { id: string; firstName: string; lastName: string; availability: string; performsTasks: boolean; onLeave: boolean; openTasks: number }
 
@@ -182,7 +227,7 @@ export default function RequestPage() {
           <Card>
             <CardHeader>
               <CardTitle>{t('application')}</CardTitle>
-              <CardDescription>{r.form ? t('formVersion', { name: r.form.name, version: r.form.version }) : t('noForm')}</CardDescription>
+              <CardDescription>{r.form?.name ? t('formVersion', { name: r.form.name, version: r.form.version ?? 0 }) : r.form ? t('documentsOnly') : t('noForm')}</CardDescription>
             </CardHeader>
             <CardContent>
               {r.form ? (
@@ -228,12 +273,13 @@ export default function RequestPage() {
           <Card>
             <CardHeader><CardTitle>{t('activity')}</CardTitle></CardHeader>
             <CardContent className="p-0">
+              {can('requests.view') || can('tasks.work') || can('tasks.manage') ? <NoteForm requestId={r.id} /> : null}
               <ol className="divide-y">
                 {events.data?.map((e) => (
                   <li key={e.id} className="flex gap-3 px-5 py-3">
                     <span className={cn('mt-1.5 size-2 shrink-0 rounded-full', e.public ? 'bg-foreground' : 'border border-foreground')} title={e.public ? t('visibleToApplicant') : t('internal')} />
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm">{e.summary}</p>
+                      <p className="text-sm">{e.type === 'note' ? <Badge variant="outline" className="me-2 align-middle"><StickyNote className="size-3" />{t('note')}</Badge> : null}{e.summary}</p>
                       <p className="text-xs text-muted-foreground">{e.actorName ?? t('system')} · <span title={dateTime(e.at)}>{relative(e.at)}</span></p>
                     </div>
                   </li>

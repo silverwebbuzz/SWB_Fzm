@@ -3,13 +3,16 @@ import { useQuery } from '@tanstack/react-query';
 import { AlarmClock, ArrowRight, CalendarOff, CircleCheck, Clock, FilePen, Inbox, ListTodo, MessageSquareWarning, PauseCircle, ScrollText, UserCheck, UserPlus, UserX, Workflow } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { PageHeader } from '@/components/common/page-header';
 import { useCan, useMe } from '@/components/session';
+import { Due } from '@/components/work/badges';
+import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Skeleton } from '@/components/ui/controls';
 import { api } from '@/lib/api';
 import { useDates } from '@/lib/format';
-import type { DashboardSummary } from '@/lib/types';
+import type { DashboardSummary, TaskRow, WorkOverview } from '@/lib/types';
+import { fullName } from '@/lib/utils';
 
 function Kpi({ label, value, icon: Icon, href }: { label: string; value?: number; icon: React.ComponentType<{ className?: string }>; href?: string }) {
   const body = (
@@ -26,19 +29,112 @@ function Kpi({ label, value, icon: Icon, href }: { label: string; value?: number
   return href ? <Link href={href}>{body}</Link> : body;
 }
 
+function WelcomeBanner({ greeting, name, counts }: { greeting: string; name: string; counts: WorkOverview['counts'] | undefined }) {
+  const t = useTranslations('dashboard');
+  const stats = counts
+    ? [
+        { label: t('myTasks'), value: counts.mine, href: '/tasks?view=mine' },
+        { label: t('tasksOnHold'), value: counts.onHold, href: '/tasks?view=on_hold' },
+        { label: t('teamTasks'), value: counts.team, href: '/tasks?view=team' },
+        { label: t('myOverdue'), value: counts.overdue, href: '/tasks?view=mine' },
+      ]
+    : [];
+  return (
+    <section className="mb-6 flex flex-col gap-6 rounded-xl bg-primary px-6 py-6 text-primary-foreground md:flex-row md:items-center md:justify-between">
+      <div>
+        <p className="text-sm opacity-70">{greeting}</p>
+        <h1 className="text-2xl font-semibold tracking-tight">{t('hello', { name })}</h1>
+        <p className="mt-1 text-sm opacity-70">{t('subtitle')}</p>
+      </div>
+      {stats.length ? (
+        <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-primary-foreground/30 sm:grid-cols-4">
+          {stats.map((x) => (
+            <Link key={x.label} href={x.href} className="bg-primary px-4 py-3 outline-none transition-colors hover:bg-primary-foreground/10 focus-visible:ring-2 focus-visible:ring-primary-foreground">
+              <dt className="text-xs opacity-70">{x.label}</dt>
+              <dd className="text-3xl font-semibold tabular-nums">{x.value}</dd>
+            </Link>
+          ))}
+        </dl>
+      ) : null}
+    </section>
+  );
+}
+
+function OpenTasks({ tasks, loading }: { tasks: TaskRow[]; loading: boolean }) {
+  const t = useTranslations('dashboard');
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader className="flex-row items-center justify-between">
+        <CardTitle>{t('openTasksTitle')}</CardTitle>
+        <Link href="/tasks?view=team" className="inline-flex items-center gap-1 text-sm underline-offset-4 hover:underline">{t('viewAll')} <ArrowRight className="size-3.5 rtl:rotate-180" /></Link>
+      </CardHeader>
+      <CardContent className="p-0">
+        {loading ? <div className="space-y-3 p-5">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-5 w-full" />)}</div> : tasks.length ? (
+          <Table>
+            <TableHeader><TableRow><TableHead>{t('col.task')}</TableHead><TableHead>{t('col.applicant')}</TableHead><TableHead>{t('col.due')}</TableHead><TableHead>{t('col.assignee')}</TableHead></TableRow></TableHeader>
+            <TableBody>
+              {tasks.map((x) => (
+                <TableRow key={x.id}>
+                  <TableCell><Link href={`/requests/${x.request.id}`} className="font-medium underline-offset-4 hover:underline">{x.name}</Link><p className="font-mono text-xs text-muted-foreground">{x.request.number}</p></TableCell>
+                  <TableCell><p className="max-w-48 truncate">{x.request.applicantName}</p><p className="max-w-48 truncate text-xs text-muted-foreground">{x.request.service.name}</p></TableCell>
+                  <TableCell><Due dueAt={x.dueAt} /></TableCell>
+                  <TableCell>{x.assignee ? fullName(x.assignee) : <Badge variant="dashed">{t('unassigned')}</Badge>}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : <p className="p-5 text-sm text-muted-foreground">{t('noOpenTasks')}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+function TeamActivity({ items, loading }: { items: WorkOverview['activity']; loading: boolean }) {
+  const t = useTranslations('dashboard');
+  const { relative } = useDates();
+  return (
+    <Card>
+      <CardHeader><CardTitle>{t('teamActivity')}</CardTitle></CardHeader>
+      <CardContent className="p-0">
+        {loading ? <div className="space-y-3 p-5">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-5 w-full" />)}</div> : items.length ? (
+          <ol className="divide-y">
+            {items.map((a) => (
+              <li key={a.id} className="px-5 py-3">
+                <p className="line-clamp-2 text-sm">{a.summary}</p>
+                <p className="text-xs text-muted-foreground">
+                  <Link href={`/requests/${a.request.id}`} className="font-mono underline-offset-4 hover:underline">{a.request.number}</Link> · {a.actorName ?? t('system')} · {relative(a.at)}
+                </p>
+              </li>
+            ))}
+          </ol>
+        ) : <p className="p-5 text-sm text-muted-foreground">{t('noTeamActivity')}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function DashboardPage() {
   const t = useTranslations('dashboard');
   const me = useMe();
   const can = useCan();
   const { relative } = useDates();
   const { data } = useQuery({ queryKey: ['dashboard'], queryFn: () => api<DashboardSummary>('/dashboard/summary'), enabled: can('dashboard.view') });
+  const works = can('tasks.work') || can('tasks.manage') || can('requests.view');
+  const overview = useQuery({ queryKey: ['work-overview'], queryFn: () => api<WorkOverview>('/tasks/overview'), enabled: works, refetchInterval: 60_000 });
 
   const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Asia/Dubai' }).format(new Date()));
   const greeting = hour < 12 ? t('morning') : hour < 17 ? t('afternoon') : t('evening');
 
   return (
     <>
-      <PageHeader title={t('greeting', { greeting, name: me.firstName })} description={t('subtitle')} />
+      <WelcomeBanner greeting={greeting} name={me.firstName} counts={overview.data?.counts} />
+
+      {works ? (
+        <div className="mb-6 grid items-start gap-6 lg:grid-cols-3">
+          {can('tasks.work') || can('tasks.manage') ? <OpenTasks tasks={overview.data?.openTasks ?? []} loading={overview.isPending} /> : null}
+          <TeamActivity items={overview.data?.activity ?? []} loading={overview.isPending} />
+        </div>
+      ) : null}
 
       {can('dashboard.view') ? (
         <>

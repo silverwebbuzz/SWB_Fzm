@@ -8,7 +8,7 @@ import { Input, Textarea } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ApiError } from '@/lib/api';
-import type { FormField, FormSchema, Option } from '@/lib/types';
+import type { FileAccept, FormField, FormSchema, Option } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { MasterPicker, optionLabel, useMasterLabels } from './master-picker';
 
@@ -34,7 +34,9 @@ async function upload(file: File): Promise<FileMeta> {
   return res.json();
 }
 
-function FileInput({ value, onChange, disabled, invalid, id }: { value?: string; onChange: (v?: string) => void; disabled?: boolean; invalid?: boolean; id: string }) {
+const ACCEPT_ATTR: Record<FileAccept, string> = { PDF: '.pdf', IMAGE: '.png,.jpg,.jpeg,.webp', PDF_IMAGE: '.pdf,.png,.jpg,.jpeg,.webp' };
+
+function FileInput({ value, onChange, disabled, invalid, id, accept }: { value?: string; onChange: (v?: string) => void; disabled?: boolean; invalid?: boolean; id: string; accept?: FileAccept }) {
   const t = useTranslations('formRenderer');
   const ref = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -48,7 +50,7 @@ function FileInput({ value, onChange, disabled, invalid, id }: { value?: string;
       ) : <span className="flex-1 text-muted-foreground">{t('noFile')}</span>}
       {!disabled ? (
         <>
-          <input ref={ref} id={id} type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" className="hidden" onChange={async (e) => {
+          <input ref={ref} id={id} type="file" accept={ACCEPT_ATTR[accept ?? 'PDF_IMAGE']} className="hidden" onChange={async (e) => {
             const f = e.target.files?.[0];
             e.target.value = '';
             if (!f) return;
@@ -178,7 +180,7 @@ export function FormRenderer({
       case 'master':
         return <MasterPicker id={id} type={f.masterType!} value={v as string | string[] | undefined} multiple={f.multiple} invalid={invalid} disabled={disabled} onChange={set} />;
       case 'file':
-        return <FileInput id={id} value={v as string | undefined} invalid={invalid} disabled={disabled} onChange={set} />;
+        return <FileInput id={id} value={v as string | undefined} invalid={invalid} disabled={disabled} onChange={set} accept={f.accept} />;
       default:
         return null;
     }

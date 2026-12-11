@@ -1,12 +1,13 @@
 import { BullModule } from '@nestjs/bullmq';
-import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { Prisma, RequestStatus } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsEnum, IsIn, IsObject, IsOptional, IsString, IsUUID, Length, MaxLength, ValidateIf } from 'class-validator';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { pageArgs, PageQuery } from '../common/pagination';
 import { FilesModule } from '../files/files';
-import { FormSchema } from '../forms/schema';
+import { requireTenantId } from '../common/request-context';
+import { FormSchema, withChecklist } from '../forms/schema';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProcessDefinition } from '../processes/definition';
 import { ProcessesController, ProcessesService, QueuesController, QueuesService } from '../processes/processes';
@@ -34,6 +35,12 @@ class CreateRequestDto {
 
 class DataDto {
   @IsObject() data: Record<string, unknown>;
+}
+
+class NoteDto {
+  @Transform(trim) @IsString() @Length(2, 2000) body: string;
+  @IsOptional() @IsUUID() categoryId?: string;
+  @IsOptional() @IsUUID() subcategoryId?: string;
 }
 
 class CancelDto {
@@ -150,7 +157,13 @@ export class WorkQueries {
       applicantName: r.applicantName, applicantEmail: r.applicantEmail, createdById: r.createdById,
       submittedAt: r.submittedAt, closedAt: r.closedAt, createdAt: r.createdAt,
       service: r.service,
-      form: r.formVersion ? { id: r.formVersion.form.id, name: r.formVersion.form.name, versionId: r.formVersion.id, version: r.formVersion.version, schema: r.formVersion.schema as unknown as FormSchema } : null,
+      form: r.formVersion || r.checklist
+        ? {
+            id: r.formVersion?.form.id ?? null, name: r.formVersion?.form.name ?? null, versionId: r.formVersion?.id ?? null, version: r.formVersion?.version ?? null,
+            schema: withChecklist(r.formVersion?.schema as unknown as FormSchema, r.checklist),
+          }
+        : null,
+      checklist: (r.checklist as unknown[] | null) ?? [],
       process: {
         id: r.processVersion.process.id, name: r.processVersion.process.name, versionId: r.processVersion.id, version: r.processVersion.version,
         stages: def.stages.map((s) => ({ key: s.key, name: s.name, type: s.type, outcome: s.outcome ?? null, customerLabel: s.customerLabel ?? null })),
@@ -168,6 +181,46 @@ export class WorkQueries {
         reassign: user.permissions.includes('tasks.manage'),
       },
     };
+  }
+
+  /** Internal note on a request (Note Management categories). Staff only; never shown to the applicant. */
+  async addNote(id: string, dto: NoteDto, user: AuthUser) {
+    await this.assertCanView(id, user);
+    if (!['requests.view', 'tasks.work', 'tasks.manage'].some((p) => user.permissions.includes(p))) throw new ForbiddenException('You cannot add notes');
+    const [cat, sub] = await Promise.all([
+      dto.categoryId ? this.prisma.masterItem.findFirst({ where: { id: dto.categoryId, typeKey: 'note_category' } }) : null,
+      dto.subcategoryId ? this.prisma.masterItem.findFirst({ where: { id: dto.subcategoryId, typeKey: 'note_subcategory' } }) : null,
+    ]);
+    if (dto.categoryId && !cat) throw new BadRequestException('Choose a note category from the list');
+    if (dto.subcategoryId && (!sub || (sub.attributes as { categoryId?: string }).categoryId !== dto.categoryId)) throw new BadRequestException('Choose a subcategory of the selected category');
+    const name = `${user.firstName} ${user.lastName}`;
+    const label = [cat?.name, sub?.name].filter(Boolean).join(' › ');
+    const e = await this.prisma.requestEvent.create({
+      data: {
+        tenantId: requireTenantId(), requestId: id, type: 'note', summary: `${label ? `[${label}] ` : ''}${dto.body}`.slice(0, 500), actorId: user.id, actorName: name,
+        data: { body: dto.body, categoryId: cat?.id, category: cat?.name, subcategoryId: sub?.id, subcategory: sub?.name },
+      },
+    });
+    return { ...e, id: e.id.toString() };
+  }
+
+  /** Dashboard: counts, the open tasks the user can see and recent activity on their team's requests. */
+  async overview(user: AuthUser) {
+    const works = user.permissions.includes('tasks.work') || user.permissions.includes('tasks.manage');
+    const seeAll = user.permissions.includes('requests.view') || user.permissions.includes('tasks.manage');
+    if (!works && !seeAll) return { counts: null, openTasks: [], activity: [] };
+    const scope = await this.taskScope(user);
+    const [counts, openTasks] = await Promise.all([
+      this.taskCounts(user),
+      works ? this.prisma.task.findMany({ where: { status: 'OPEN', ...scope }, include: taskInclude, orderBy: [{ dueAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }], take: 8 }) : [],
+    ]);
+    const where: Prisma.RequestEventWhereInput = { type: { notIn: ['task_created'] } };
+    if (!seeAll) where.request = { tasks: { some: { OR: [{ assigneeId: user.id }, scope] } } };
+    const activity = await this.prisma.requestEvent.findMany({
+      where, orderBy: { at: 'desc' }, take: 8,
+      select: { id: true, at: true, type: true, summary: true, actorName: true, request: { select: { id: true, number: true, applicantName: true } } },
+    });
+    return { counts, openTasks, activity: activity.map((a) => ({ ...a, id: a.id.toString() })) };
   }
 
   async events(id: string, user: AuthUser) {
@@ -251,6 +304,11 @@ export class RequestsController {
     return this.queries.events(id, user);
   }
 
+  @Post(':id/notes')
+  addNote(@Param('id', ParseUUIDPipe) id: string, @Body() dto: NoteDto, @CurrentUser() user: AuthUser) {
+    return this.queries.addNote(id, dto, user);
+  }
+
   @Post()
   @RequirePermissions('requests.create')
   create(@Body() dto: CreateRequestDto, @CurrentUser() user: AuthUser) {
@@ -313,6 +371,11 @@ export class TasksController {
   @Get('counts')
   counts(@CurrentUser() user: AuthUser) {
     return this.queries.taskCounts(user);
+  }
+
+  @Get('overview')
+  overview(@CurrentUser() user: AuthUser) {
+    return this.queries.overview(user);
   }
 
   @Get(':id/candidates')

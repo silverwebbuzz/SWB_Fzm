@@ -8,6 +8,7 @@ import { pageArgs, PageQuery } from '../common/pagination';
 import { requireTenantId } from '../common/request-context';
 import { config } from '../config/config';
 import { PrismaService } from '../prisma/prisma.service';
+import { TenantBranding, TenantsModule, TenantsService } from '../tenants/tenants';
 import { documentShell, render, TemplateContext, textToHtml, variablesIn } from './render';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -81,7 +82,7 @@ export interface Rendered {
 
 @Injectable()
 export class TemplatesService {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly tenants: TenantsService) {}
 
   async list(q: TemplateQuery) {
     const where: Prisma.TemplateWhereInput = {
@@ -146,11 +147,15 @@ export class TemplatesService {
   }
 
   /** Renders a template for its channel. Documents come back as a full HTML page. */
-  renderTemplate(t: Pick<Template, 'channel' | 'name' | 'subject' | 'body'>, ctx: TemplateContext): Rendered {
+  renderTemplate(t: Pick<Template, 'channel' | 'name' | 'subject' | 'body'>, ctx: TemplateContext, branding: TenantBranding = {}): Rendered {
     const tenantName = String((ctx.tenant as { name?: string } | undefined)?.name ?? '');
     if (t.channel === 'DOCUMENT') {
       const r = render(t.body, ctx, { html: true });
-      return { body: r.output, html: documentShell(r.output, t.name, tenantName), missing: r.missing };
+      const layout = {
+        header: branding.documentHeader ? render(branding.documentHeader, ctx, { html: true }).output : undefined,
+        footer: branding.documentFooter ? render(branding.documentFooter, ctx, { html: true }).output : undefined,
+      };
+      return { body: r.output, html: documentShell(r.output, t.name, tenantName, layout), missing: r.missing };
     }
     const body = render(t.body, ctx, { html: false });
     if (t.channel === 'EMAIL') {
@@ -160,7 +165,7 @@ export class TemplatesService {
     return { body: body.output, missing: body.missing };
   }
 
-  preview(dto: PreviewDto, existing?: Template) {
+  async preview(dto: PreviewDto, existing?: Template) {
     const t = {
       channel: dto.channel ?? existing?.channel ?? 'DOCUMENT',
       name: existing?.name ?? 'Preview',
@@ -168,7 +173,7 @@ export class TemplatesService {
       body: dto.body ?? existing?.body ?? '',
     };
     const ctx = { ...sampleContext(), ...(dto.context ?? {}) };
-    return { ...this.renderTemplate(t, ctx), variables: variablesIn(`${t.subject ?? ''} ${t.body}`) };
+    return { ...this.renderTemplate(t, ctx, await this.tenants.branding()), variables: variablesIn(`${t.subject ?? ''} ${t.body}`) };
   }
 
   /** HTML → PDF through Gotenberg (Chromium). Returns null when no converter is configured. */
@@ -233,5 +238,5 @@ export class TemplatesController {
   }
 }
 
-@Module({ controllers: [TemplatesController], providers: [TemplatesService], exports: [TemplatesService] })
+@Module({ imports: [TenantsModule], controllers: [TemplatesController], providers: [TemplatesService], exports: [TemplatesService] })
 export class TemplatesModule {}

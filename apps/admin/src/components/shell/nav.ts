@@ -1,5 +1,5 @@
 import {
-  BarChart3, Boxes, Building2, CalendarOff, Database, FileText, FormInput, Inbox, LayoutDashboard, ListTodo, Rows3, ScrollText, Settings, ShieldCheck, Users, Workflow,
+  BarChart3, Boxes, Building2, CalendarOff, Database, FileText, FolderCheck, FormInput, Inbox, LayoutDashboard, ListTodo, Route, Rows3, ScrollText, Settings, ShieldAlert, ShieldCheck, TableProperties, Users, Workflow,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -41,13 +41,20 @@ export const NAV: NavSection[] = [
     key: 'configuration',
     items: [
       { key: 'services', href: '/services', icon: Boxes, permission: 'services.view' },
+      { key: 'initialProcesses', href: '/initial-processes', icon: Route, permission: 'services.view' },
       { key: 'processes', href: '/processes', icon: Workflow, permission: 'processes.view' },
       { key: 'queues', href: '/queues', icon: Rows3, permission: 'processes.view' },
       { key: 'forms', href: '/forms', icon: FormInput, permission: 'forms.view' },
+      { key: 'documentGroups', href: '/document-groups', icon: FolderCheck, permission: 'services.view' },
       { key: 'masters', href: '/masters', icon: Database, permission: 'masters.view' },
+      { key: 'recordFields', href: '/record-fields', icon: TableProperties, permission: 'masters.view' },
       { key: 'templates', href: '/templates', icon: FileText, permission: 'templates.view' },
       { key: 'settings', href: '/settings', icon: Settings, permission: 'settings.manage' },
     ],
+  },
+  {
+    key: 'compliance',
+    items: [{ key: 'risk', href: '/risk', icon: ShieldAlert, permission: 'risk.view' }],
   },
   {
     key: 'oversight',

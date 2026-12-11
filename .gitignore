@@ -16,3 +16,9 @@ deploy/.env.production
 screenshot/
 *.pdf
 *.xlsx
+
+# documents stay on this machine only (the public repo holds code)
+*.doc
+*.docx
+*.pptx
+*.tsbuildinfo

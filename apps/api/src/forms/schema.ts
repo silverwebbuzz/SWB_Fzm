@@ -9,6 +9,11 @@ export const FORM_FIELD_TYPES = ['text', 'textarea', 'number', 'email', 'phone',
 export type FormFieldType = (typeof FORM_FIELD_TYPES)[number];
 
 const KEY = /^[a-z][a-zA-Z0-9_]{0,39}$/;
+
+export const FILE_ACCEPT = ['PDF', 'IMAGE', 'PDF_IMAGE'] as const;
+export type FileAccept = (typeof FILE_ACCEPT)[number];
+const ACCEPT_MIME: Record<FileAccept, RegExp> = { PDF: /^application\/pdf$/, IMAGE: /^image\/(jpeg|png|webp)$/, PDF_IMAGE: /^(application\/pdf|image\/(jpeg|png|webp))$/ };
+export const acceptsMime = (accept: FileAccept | undefined, mime: string) => !accept || ACCEPT_MIME[accept].test(mime);
 const option = z.object({ value: z.string().trim().min(1).max(80), label: z.string().trim().min(1).max(120), labelAr: z.string().trim().max(120).optional() });
 
 export const formFieldSchema = z
@@ -27,6 +32,8 @@ export const formFieldSchema = z
     masterType: z.string().regex(/^[a-z][a-z0-9_]{1,39}$/).optional(),
     /** master: allow several items. */
     multiple: z.boolean().optional(),
+    /** file: which files are accepted (any when absent). */
+    accept: z.enum(FILE_ACCEPT).optional(),
     validation: z
       .object({
         min: z.number().optional(),
@@ -86,6 +93,46 @@ export type FormField = z.infer<typeof formFieldSchema>;
 export const EMPTY_FORM: FormSchema = { sections: [{ key: 'main', title: 'Details', fields: [] }] };
 
 export const allFields = (s: FormSchema) => s.sections.flatMap((x) => x.fields);
+
+/** One required document pinned on a request (from the service's document group). */
+export interface ChecklistItem {
+  key: string;
+  documentTypeId: string;
+  code: string;
+  name: string;
+  nameAr?: string;
+  required: boolean;
+  help?: string;
+  accept?: FileAccept;
+  hasExpiry?: boolean;
+}
+
+export const CHECKLIST_SECTION = 'requiredDocuments';
+
+/** Field key for a document type code: doc_passport, doc_emirates_id ... */
+export const checklistKey = (code: string) => `doc_${code.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`.slice(0, 36);
+
+/**
+ * The form a request is filled in on: its form version plus, when the service has a document group,
+ * a last "Required documents" section with an upload (and expiry date where asked) per document.
+ * Checklist fields whose key the form already uses are left out.
+ */
+export function withChecklist(schema: FormSchema | null | undefined, checklist: unknown): FormSchema {
+  const base: FormSchema = schema ?? { sections: [] };
+  const items = Array.isArray(checklist) ? (checklist as ChecklistItem[]) : [];
+  if (!items.length) return base;
+  const taken = new Set(allFields(base).map((f) => f.key));
+  const fields: FormField[] = [];
+  for (const d of items) {
+    if (taken.has(d.key)) continue;
+    fields.push({ key: d.key, type: 'file', label: d.name, labelAr: d.nameAr, help: d.help, required: d.required, accept: d.accept, width: d.hasExpiry ? 'half' : undefined });
+    if (d.hasExpiry && !taken.has(`${d.key}_exp`)) {
+      fields.push({ key: `${d.key}_exp`, type: 'date', label: `${d.name}: expiry date`, labelAr: d.nameAr ? `${d.nameAr}: تاريخ الانتهاء` : undefined, required: d.required, width: 'half', validation: { minDate: 'today' } });
+    }
+  }
+  if (!fields.length) return base;
+  return { sections: [...base.sections, { key: CHECKLIST_SECTION, title: 'Required documents', titleAr: 'المستندات المطلوبة', fields }] };
+}
 export const valueFields = (s: FormSchema) => allFields(s).filter((f) => f.type !== 'info');
 
 export function isVisible(f: FormField, data: Record<string, unknown>): boolean {

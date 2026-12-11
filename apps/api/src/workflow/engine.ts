@@ -5,7 +5,7 @@ import { Queue } from 'bullmq';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/decorators';
 import { requireTenantId } from '../common/request-context';
-import { allFields, FormSchema, validateSubmission } from '../forms/schema';
+import { acceptsMime, allFields, ChecklistItem, checklistKey, FileAccept, FormSchema, validateSubmission, withChecklist } from '../forms/schema';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService, TenantTx } from '../prisma/prisma.service';
 import { ProcessDefinition, Stage, StageAction } from '../processes/definition';
@@ -101,6 +101,7 @@ export class WorkflowEngine {
         const file = await this.prisma.fileObject.findUnique({ where: { id: v as string } });
         const mine = file && (file.requestId === requestId || (!file.requestId && file.uploadedById === userId));
         if (!mine) errors[f.key] = 'Upload the file again';
+        else if (!acceptsMime(f.accept, file.mimeType)) errors[f.key] = f.accept === 'PDF' ? 'Upload a PDF' : f.accept === 'IMAGE' ? 'Upload a JPG, PNG or WebP image' : 'Upload a PDF or an image';
       }
     }
     if (Object.keys(errors).length) throw new BadRequestException({ message: 'Some answers need attention', fieldErrors: errors });
@@ -116,8 +117,26 @@ export class WorkflowEngine {
     return req.processVersion.definition as unknown as ProcessDefinition;
   }
 
-  private schema(req: { formVersion: { schema: Prisma.JsonValue } | null }): FormSchema {
-    return (req.formVersion?.schema as unknown as FormSchema) ?? { sections: [] };
+  private schema(req: { formVersion: { schema: Prisma.JsonValue } | null; checklist?: Prisma.JsonValue }): FormSchema {
+    return withChecklist(req.formVersion?.schema as unknown as FormSchema, req.checklist);
+  }
+
+  /** The documents of a group, pinned on a new request so later changes to the group do not affect it. */
+  private async checklist(documentGroupId: string | null): Promise<ChecklistItem[] | null> {
+    if (!documentGroupId) return null;
+    const group = await this.prisma.documentGroup.findUnique({ where: { id: documentGroupId } });
+    const items = (group?.items ?? []) as { documentTypeId: string; required: boolean; note?: string }[];
+    if (!items.length) return null;
+    const types = await this.prisma.masterItem.findMany({ where: { typeKey: 'document_type', id: { in: items.map((i) => i.documentTypeId) }, active: true } });
+    return items.flatMap((i) => {
+      const t = types.find((x) => x.id === i.documentTypeId);
+      if (!t) return [];
+      const a = t.attributes as { description?: string; fileTypes?: FileAccept; hasExpiry?: boolean };
+      return [{
+        key: checklistKey(t.code), documentTypeId: t.id, code: t.code, name: t.name, nameAr: t.nameAr ?? undefined, required: i.required,
+        help: [i.note, a.description].filter(Boolean).join(' · ') || undefined, accept: a.fileTypes, hasExpiry: a.hasExpiry === true,
+      }];
+    });
   }
 
   private async after(a: AfterCommit) {
@@ -177,6 +196,7 @@ export class WorkflowEngine {
     if (!pv) throw new BadRequestException('Publish the service’s process first');
     if (service.formId && !fv) throw new BadRequestException('Publish the service’s form first');
     if (!service.active && !user.permissions.includes('services.manage')) throw new BadRequestException('This service is not active');
+    const checklist = await this.checklist(service.documentGroupId);
 
     const req = await this.prisma.$transaction(async (tx) => {
       const number = await this.nextNumber(tx);
@@ -184,6 +204,7 @@ export class WorkflowEngine {
         data: {
           tenantId: requireTenantId(), number, serviceId: service.id, processVersionId: pv.id, formVersionId: fv?.id ?? null,
           applicantName: input.applicantName, applicantEmail: input.applicantEmail || null, createdById: user.id, status: 'DRAFT',
+          checklist: checklist ? (checklist as unknown as Prisma.InputJsonValue) : undefined,
         },
       });
       await this.event(tx, created.id, { type: 'created', summary: `Draft started${service.active ? '' : ' (test run of an inactive service)'}`, actor: { id: user.id, name: actorName(user) } });

@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Injectable, Module, NotFoundException, Patch } from '@nestjs/common';
-import type { Tenant } from '@prisma/client';
+import { Prisma, type Tenant } from '@prisma/client';
 import { Transform } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsEmail, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
 import type { NextFunction, Request, Response } from 'express';
 import { AuditService } from '../audit/audit.service';
 import { Public, RequirePermissions } from '../common/decorators';
@@ -17,6 +17,18 @@ export interface TenantSettings {
   dayEnd: string;
 }
 
+/** Email sender and document layout (Settings → Email configuration, Header/Footer). */
+export interface TenantBranding {
+  /** Display name on outgoing email; the address stays MAIL_FROM's. */
+  mailFromName?: string;
+  mailReplyTo?: string;
+  /** HTML at the top and bottom of every generated document. Empty = the built-in layout. */
+  documentHeader?: string;
+  documentFooter?: string;
+}
+
+const BRANDING_KEYS = ['mailFromName', 'mailReplyTo', 'documentHeader', 'documentFooter'] as const;
+
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -27,6 +39,10 @@ export class UpdateTenantDto {
   @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(7) @IsInt({ each: true }) @Min(0, { each: true }) @Max(6, { each: true }) workdays?: number[];
   @IsOptional() @Matches(HHMM) dayStart?: string;
   @IsOptional() @Matches(HHMM) dayEnd?: string;
+  @IsOptional() @Transform(trim) @IsString() @Length(0, 80) @Matches(/^[^<>"\r\n]*$/, { message: 'The sender name cannot contain < > " or line breaks' }) mailFromName?: string;
+  @IsOptional() @Transform(trim) @ValidateIf((_, v) => v !== '') @IsEmail() mailReplyTo?: string;
+  @IsOptional() @IsString() @Length(0, 5000) documentHeader?: string;
+  @IsOptional() @IsString() @Length(0, 5000) documentFooter?: string;
 }
 
 const CACHE_MS = 30_000;
@@ -79,22 +95,42 @@ export class TenantsService {
   }
 
   settingsOf(t: Pick<Tenant, 'settings'>): TenantSettings {
-    return { ...DEFAULT_CALENDAR, ...((t.settings as Partial<TenantSettings> | null) ?? {}) };
+    const s = (t.settings as Partial<TenantSettings> | null) ?? {};
+    return { timezone: s.timezone ?? DEFAULT_CALENDAR.timezone, workdays: s.workdays ?? DEFAULT_CALENDAR.workdays, dayStart: s.dayStart ?? DEFAULT_CALENDAR.dayStart, dayEnd: s.dayEnd ?? DEFAULT_CALENDAR.dayEnd };
+  }
+
+  brandingOf(t: Pick<Tenant, 'settings'>): TenantBranding {
+    const s = (t.settings as Record<string, unknown> | null) ?? {};
+    return Object.fromEntries(BRANDING_KEYS.filter((k) => typeof s[k] === 'string' && s[k]).map((k) => [k, s[k]])) as TenantBranding;
+  }
+
+  /** Branding of the tenant in context (email sender, document header and footer). */
+  async branding(): Promise<TenantBranding> {
+    const t = await this.platform.tenant.findUnique({ where: { id: requireTenantId() } });
+    return t ? this.brandingOf(t) : {};
   }
 
   async current() {
     const t = await this.platform.tenant.findUnique({ where: { id: requireTenantId() } });
     if (!t) throw new NotFoundException('Tenant not found');
-    return { id: t.id, code: t.code, name: t.name, nameAr: t.nameAr, domains: t.domains, ...this.settingsOf(t) };
+    return { id: t.id, code: t.code, name: t.name, nameAr: t.nameAr, domains: t.domains, ...this.settingsOf(t), ...this.brandingOf(t) };
   }
 
   async update(dto: UpdateTenantDto) {
     const before = await this.current();
-    const settings = { ...this.settingsOf({ settings: before as never }), ...pick(dto, ['timezone', 'workdays', 'dayStart', 'dayEnd']) };
-    if (settings.dayEnd <= settings.dayStart) throw new BadRequestException('The working day must end after it starts');
+    const raw = await this.platform.tenant.findUniqueOrThrow({ where: { id: before.id } });
+    // Keep every other key in settings (seed version, initial processes ...).
+    const settings: Record<string, unknown> = { ...((raw.settings as Record<string, unknown> | null) ?? {}), ...this.settingsOf(raw), ...pick(dto, ['timezone', 'workdays', 'dayStart', 'dayEnd']) };
+    for (const junk of ['id', 'code', 'name', 'nameAr', 'domains']) delete settings[junk];
+    for (const k of BRANDING_KEYS) {
+      if (dto[k] === undefined) continue;
+      if (dto[k]) settings[k] = dto[k];
+      else delete settings[k];
+    }
+    if (String(settings.dayEnd) <= String(settings.dayStart)) throw new BadRequestException('The working day must end after it starts');
     await this.platform.tenant.update({
       where: { id: before.id },
-      data: { name: dto.name ?? undefined, nameAr: dto.nameAr === undefined ? undefined : dto.nameAr || null, settings: { ...settings, workdays: [...new Set(settings.workdays)].sort() } },
+      data: { name: dto.name ?? undefined, nameAr: dto.nameAr === undefined ? undefined : dto.nameAr || null, settings: { ...settings, workdays: [...new Set(settings.workdays as number[])].sort() } as Prisma.InputJsonValue },
     });
     this.calendars.delete(before.id);
     const after = await this.current();

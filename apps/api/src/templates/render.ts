@@ -65,7 +65,13 @@ export function variablesIn(template: string): string[] {
 }
 
 /** Wraps a document body in a printable A4 page. Black and white, like the rest of the product. */
-export function documentShell(bodyHtml: string, title: string, tenantName: string): string {
+/**
+ * Wraps a rendered document body in an A4 page. `layout` replaces the built-in header and footer with the
+ * tenant's own (already rendered) HTML from Settings → Document layout.
+ */
+export function documentShell(bodyHtml: string, title: string, tenantName: string, layout: { header?: string; footer?: string } = {}): string {
+  const header = layout.header ? `<header class="custom">${layout.header}</header>` : `<header><span class="org">${escapeHtml(tenantName)}</span><span>${escapeHtml(title)}</span></header>`;
+  const footer = layout.footer ? `<footer class="custom">${layout.footer}</footer>` : `<footer>${escapeHtml(tenantName)} · generated document</footer>`;
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>
 @page { size: A4; margin: 22mm 20mm; }
 body { font-family: "Helvetica Neue", Arial, "Noto Sans Arabic", sans-serif; color: #000; font-size: 11pt; line-height: 1.5; }
@@ -73,7 +79,8 @@ header { border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 24px
 header .org { font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 h1, h2, h3 { margin: 0 0 12px; } table { border-collapse: collapse; width: 100%; } td, th { border: 1px solid #000; padding: 6px 8px; text-align: start; }
 footer { position: fixed; bottom: 0; left: 0; right: 0; font-size: 8pt; color: #444; border-top: 1px solid #000; padding-top: 4px; }
-</style></head><body><header><span class="org">${escapeHtml(tenantName)}</span><span>${escapeHtml(title)}</span></header>${bodyHtml}<footer>${escapeHtml(tenantName)} · generated document</footer></body></html>`;
+header.custom { display: block; } footer.custom { color: #000; }
+</style></head><body>${header}${bodyHtml}${footer}</body></html>`;
 }
 
 /** Plain-text email body → minimal HTML with paragraphs. */

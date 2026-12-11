@@ -5,7 +5,7 @@ import { sampleItems, SYSTEM_MASTER_TYPES } from '../src/masters/system-types';
 import { DEFAULT_CALENDAR } from '../src/tenants/calendar';
 
 /** Bump when starter roles gain permissions, so existing tenants receive them once. */
-const SEED_VERSION = 2;
+const SEED_VERSION = 3;
 
 const ROLES: { code: string; name: string; group: string; parent?: string; description: string; permissions: string[] | 'ALL'; addedIn?: Record<number, string[]> }[] = [
   { code: SUPER_ADMIN_ROLE, name: 'Super Admin', group: 'System', description: 'Full access to everything, including roles', permissions: 'ALL' },
@@ -13,15 +13,15 @@ const ROLES: { code: string; name: string; group: string; parent?: string; descr
     code: 'system_admin', name: 'System Administrator', group: 'System', parent: SUPER_ADMIN_ROLE,
     description: 'Manages staff accounts, roles, configuration and the audit log',
     permissions: ['dashboard.view', 'users.view', 'users.create', 'users.update', 'users.deactivate', 'users.assign_roles', 'roles.view', 'roles.manage', 'leaves.view', 'leaves.manage', 'audit.view'],
-    addedIn: { 2: ['settings.manage', 'masters.view', 'masters.manage', 'templates.view', 'templates.manage', 'forms.view', 'forms.manage', 'processes.view', 'processes.manage', 'services.view', 'services.manage', 'requests.view', 'requests.create', 'requests.cancel', 'tasks.work', 'tasks.manage'] },
+    addedIn: { 2: ['settings.manage', 'masters.view', 'masters.manage', 'templates.view', 'templates.manage', 'forms.view', 'forms.manage', 'processes.view', 'processes.manage', 'services.view', 'services.manage', 'requests.view', 'requests.create', 'requests.cancel', 'tasks.work', 'tasks.manage'], 3: ['risk.view', 'risk.manage'] },
   },
   {
     code: 'operations_lead', name: 'Operations Lead', group: 'Operations', parent: 'system_admin', description: 'Leads the back-office teams',
     permissions: ['dashboard.view', 'users.view', 'leaves.view', 'leaves.manage', 'audit.view'],
-    addedIn: { 2: ['masters.view', 'templates.view', 'forms.view', 'processes.view', 'services.view', 'requests.view', 'requests.create', 'requests.cancel', 'tasks.work', 'tasks.manage'] },
+    addedIn: { 2: ['masters.view', 'templates.view', 'forms.view', 'processes.view', 'services.view', 'requests.view', 'requests.create', 'requests.cancel', 'tasks.work', 'tasks.manage'], 3: ['risk.view'] },
   },
   { code: 'licensing_officer', name: 'Licensing Officer', group: 'Licensing', parent: 'operations_lead', description: 'Name booking, application review, licence issue', permissions: ['dashboard.view'], addedIn: { 2: ['masters.view', 'requests.view', 'tasks.work'] } },
-  { code: 'compliance_officer', name: 'Compliance Officer (CS0)', group: 'Compliance', parent: 'operations_lead', description: 'KYC, screening, risk and EDD checks', permissions: ['dashboard.view'], addedIn: { 2: ['masters.view', 'requests.view', 'tasks.work'] } },
+  { code: 'compliance_officer', name: 'Compliance Officer (CS0)', group: 'Compliance', parent: 'operations_lead', description: 'KYC, screening, risk and EDD checks', permissions: ['dashboard.view'], addedIn: { 2: ['masters.view', 'requests.view', 'tasks.work'], 3: ['risk.view', 'risk.manage'] } },
   { code: 'finance_officer', name: 'Finance Officer', group: 'Finance', parent: 'operations_lead', description: 'Payment review, refunds, ERP updates', permissions: ['dashboard.view'], addedIn: { 2: ['masters.view', 'requests.view', 'tasks.work'] } },
   { code: 'pro_officer', name: 'PRO Officer', group: 'Immigration', parent: 'operations_lead', description: 'Establishment cards, visas, government submissions', permissions: ['dashboard.view'], addedIn: { 2: ['masters.view', 'requests.view', 'tasks.work'] } },
 ];
@@ -197,8 +197,8 @@ export async function setupTenant(prisma: PrismaClient, input: TenantInput) {
     const fields = t.fields as unknown as Prisma.InputJsonValue;
     await prisma.masterType.upsert({
       where: { tenantId_key: { tenantId, key: t.key } },
-      update: { fields, isSystem: true },
-      create: { tenantId, key: t.key, name: t.name, nameAr: t.nameAr, description: t.description, fields, isSystem: true },
+      update: { fields, isSystem: true, section: t.section },
+      create: { tenantId, key: t.key, name: t.name, nameAr: t.nameAr, description: t.description, fields, isSystem: true, section: t.section },
     });
   }
   const samples = sampleItems();
@@ -208,6 +208,14 @@ export async function setupTenant(prisma: PrismaClient, input: TenantInput) {
     for (const item of samples[t.key] ?? []) {
       await prisma.masterItem.create({ data: { tenantId, typeKey: t.key, code: item.code, name: item.name, nameAr: item.nameAr, attributes: await resolveRefs(prisma, tenantId, item.attributes), sortOrder: i++ } });
     }
+  }
+
+  // A sample document group (not linked to a service).
+  if (!(await prisma.documentGroup.findFirst({ where: { tenantId } }))) {
+    const docs = await prisma.masterItem.findMany({ where: { tenantId, typeKey: 'document_type', code: { in: ['PASSPORT', 'PHOTO', 'PROOF_ADDRESS', 'CV'] } } });
+    const by = (c: string) => docs.find((d) => d.code === c);
+    const items = [['PASSPORT', true], ['PHOTO', true], ['PROOF_ADDRESS', true], ['CV', false]].filter(([c]) => by(c as string)).map(([c, required]) => ({ documentTypeId: by(c as string)!.id, required }));
+    await prisma.documentGroup.create({ data: { tenantId, code: 'individual_kyc', name: 'Individual KYC (sample)', nameAr: 'مستندات اعرف عميلك للأفراد', description: 'Identity documents for shareholders, managers and directors', items } });
   }
 
   // Queues for the starter teams.
