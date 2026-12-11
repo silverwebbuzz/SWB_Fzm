@@ -1,0 +1,160 @@
+# SWB Free Zone platform: single-server production stack.
+#
+#   cd deploy
+#   cp .env.production.example .env.production   # fill in every value
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+#
+# Only Caddy publishes ports (80/443). Everything else stays on the private Docker network.
+# To use managed services instead (RDS, ElastiCache, S3, SES), remove the matching service
+# here and point the variables in .env.production at the managed endpoint.
+
+name: swb-freezone-prod
+
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  caddy:
+    <<: *restart
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN}
+      AUTH_DOMAIN: ${AUTH_DOMAIN}
+      KEYCLOAK_ADMIN_ALLOWED_IPS: ${KEYCLOAK_ADMIN_ALLOWED_IPS}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - admin
+      - keycloak
+
+  postgres:
+    <<: *restart
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../docker/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    <<: *restart
+    image: redis:8-alpine
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD}"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+
+  keycloak:
+    <<: *restart
+    image: quay.io/keycloak/keycloak:26.8
+    command: ["start", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: ${POSTGRES_USER}
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      KC_HOSTNAME: https://${AUTH_DOMAIN}
+      # TLS ends at Caddy; Keycloak trusts its X-Forwarded-* headers.
+      KC_PROXY_HEADERS: xforwarded
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      # Values substituted into keycloak/realm-staff.json on first import
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN}
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET}
+      KEYCLOAK_SERVICE_CLIENT_SECRET: ${KEYCLOAK_SERVICE_CLIENT_SECRET}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD}
+      SMTP_HOST: ${SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT}
+      SMTP_USER: ${SMTP_USER}
+      SMTP_PASSWORD: ${SMTP_PASSWORD}
+      SMTP_FROM_ADDRESS: ${SMTP_FROM_ADDRESS}
+    volumes:
+      - ./keycloak/realm-staff.json:/opt/keycloak/data/import/realm-staff.json:ro
+      - ../docker/keycloak/themes/swb:/opt/keycloak/themes/swb:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"
+      interval: 15s
+      timeout: 5s
+      retries: 40
+      start_period: 60s
+
+  api:
+    <<: *restart
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile.prod
+    image: swb-api:latest
+    env_file: .env.production
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      ADMIN_URL: https://${ADMIN_DOMAIN}
+      KEYCLOAK_PUBLIC_URL: https://${AUTH_DOMAIN}
+      KEYCLOAK_INTERNAL_URL: http://keycloak:8080
+      GOTENBERG_URL: http://gotenberg:3000
+      # The first tenant is seeded on ADMIN_DOMAIN; unknown host names are refused.
+      DEFAULT_TENANT_DOMAINS: ${ADMIN_DOMAIN}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      gotenberg:
+        condition: service_started
+
+  # HTML → PDF for generated documents. No published port; JavaScript off; Chromium may only load the uploaded files.
+  gotenberg:
+    <<: *restart
+    image: gotenberg/gotenberg:8
+    command: ["gotenberg", "--chromium-disable-javascript=true", "--chromium-allow-list=^(file:///tmp/|data:).*", "--api-timeout=60s"]
+
+  admin:
+    <<: *restart
+    build:
+      context: ..
+      dockerfile: apps/admin/Dockerfile.prod
+      args:
+        API_INTERNAL_URL: http://api:4000
+        NEXT_PUBLIC_KEYCLOAK_ACCOUNT_URL: https://${AUTH_DOMAIN}/realms/${KEYCLOAK_REALM}/account
+    image: swb-admin:latest
+    environment:
+      NODE_ENV: production
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
+  redisdata:
+  caddy_data:
+  caddy_config:

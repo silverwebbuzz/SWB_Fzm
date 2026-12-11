@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phase 2 test workflow</title>
+<meta name="claude:search" content="A testing guide for the back office's Phase 2: which test account to sign in with, the order to build a service in, and a line diagram of one request travelling from draft through review and approval to completed or rejected. Black and white, like a transit line map with stations, followed by a numbered checklist of what to check at each step.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a test runbook for the team, calm and exact
+   IDEA a transit line map: a request is a passenger travelling station to station
+   PICTURE the request's line, with the "more info" loop above and the reject branch below
+   COLOUR the product's own: white ground, black ink, grey for secondary; inverted at night
+   TYPE Inter throughout, as in the back office
+   LAYOUT title and accounts on top, build line, the request line full width, numbered checks */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b0b0b);--ink:light-dark(#0b0b0b,#f4f4f4);--mute:light-dark(#5f5f5f,#a3a3a3);--line:light-dark(#e3e3e3,#262626);--soft:light-dark(#f5f5f5,#151515)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+header.band{border-bottom:1px solid var(--line);padding-bottom:28px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:14px;color:var(--mute)}
+.brand svg{width:22px;height:auto;color:var(--ink)}
+h1{font-size:clamp(32px,4.6vw,48px);line-height:1.05;letter-spacing:-.02em;margin:18px 0 10px;text-wrap:balance}
+h2{font-size:24px;line-height:1.2;letter-spacing:-.01em;margin:0 0 6px}
+.lede{max-width:66ch;color:var(--mute);margin:0}
+.sub{color:var(--mute);margin:0 0 22px;max-width:70ch}
+.accounts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;margin-top:26px}
+.acct{border:1.5px solid var(--ink);border-radius:12px;padding:14px 16px}
+.acct.main{background:var(--ink);color:var(--bg)}
+.acct b{display:block;font-size:15px}
+.acct code{font:500 14px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.acct small{display:block;font-size:13px;opacity:.75;margin-top:6px}
+.links{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:16px;font-size:14px;color:var(--mute)}
+.links code{color:var(--ink);font:500 13px ui-monospace,Menlo,monospace}
+.route{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));position:relative}
+.route::before{content:"";position:absolute;left:4%;right:4%;top:17px;height:4px;background:var(--ink);border-radius:2px}
+.route li{position:relative;padding:0 8px;text-align:center}
+.dot{width:38px;height:38px;border-radius:50%;margin:0 auto 10px;background:var(--bg);border:4px solid var(--ink);display:grid;place-items:center;font-weight:700;font-size:14px;position:relative}
+.route li:last-child .dot{background:var(--ink);color:var(--bg)}
+.route b{display:block;font-size:15px}
+.route span{display:block;font-size:13px;color:var(--mute);line-height:1.4;margin-top:2px}
+.scroll{overflow-x:auto}
+figure{margin:0}
+.map{min-width:880px;width:100%;height:auto;display:block;color:var(--ink)}
+.map text{font-family:Inter,system-ui,sans-serif;fill:currentColor}
+.map .t{font-size:15px;font-weight:600}
+.map .s,.map .e{font-size:12.5px}
+.map .s{fill:var(--mute)}
+.map .e{font-weight:500}
+.map .note{fill:var(--mute);font-size:12px}
+figcaption{font-size:14px;color:var(--mute);margin-top:12px;max-width:80ch}
+.grey{background:var(--soft);border-block:1px solid var(--line)}
+.steps{list-style:none;margin:0;padding:0;counter-reset:s;display:grid;gap:0}
+.steps>li{counter-increment:s;display:grid;grid-template-columns:44px minmax(0,1fr) minmax(0,1.15fr);gap:6px 20px;padding:16px 0;border-top:1px solid var(--line)}
+.steps>li::before{content:counter(s);width:32px;height:32px;border-radius:50%;border:2px solid var(--ink);display:grid;place-items:center;font-weight:700;font-size:14px}
+.who{font-size:13px;font-weight:600}
+.who em{font-style:normal;font-weight:500;color:var(--mute)}
+.do{margin:2px 0 0}
+.check{margin:0;padding-left:18px;font-size:15px}
+.states{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:20px}
+.chain{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px}
+.pill{border:1.5px solid var(--ink);border-radius:999px;padding:3px 11px;font-weight:500;white-space:nowrap}
+.pill.end{background:var(--ink);color:var(--bg)}
+.pill.dash{border-style:dashed}
+.arr{color:var(--mute)}
+.foot{font-size:14px;color:var(--mute)}
+.names{border-collapse:collapse;width:100%;max-width:760px;margin:0 0 26px;font-size:15px}
+.names th{text-align:left;font-size:13px;font-weight:600;color:var(--mute);padding:8px 12px 8px 0;border-bottom:1.5px solid var(--ink)}
+.names td{padding:8px 12px 8px 0;border-bottom:1px solid var(--line)}
+.names td:first-child{font-weight:600}
+a{color:inherit;text-underline-offset:3px}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:2px 0}.stack td::before{content:attr(data-l);color:var(--mute);font-weight:500}}
+@media(max-width:760px){
+.route{grid-template-columns:minmax(0,1fr);gap:14px}
+.route::before{left:17px;right:auto;top:10px;bottom:10px;width:4px;height:auto}
+.route li{display:grid;grid-template-columns:38px minmax(0,1fr);gap:0 14px;text-align:left;padding:0}
+.dot{margin:0;grid-row:span 2}
+.steps>li{grid-template-columns:40px minmax(0,1fr)}
+.steps>li .check{grid-column:2}
+}
+</style>
+</head>
+<body>
+<header class="band">
+<div class="wrap">
+<div class="brand"><svg viewBox="0 0 1100 1441" aria-hidden="true"><rect x="721.699" y="139.012" width="509.629" height="201.284" transform="rotate(44.8274 721.699 139.012)" fill="currentColor"/><path d="M724.119 140.88L143.524 731.284L71.3493 660.316C31.9514 621.577 31.4372 558.228 70.2011 518.855L581.024 -0.00012678L724.119 140.88Z" fill="currentColor"/><path d="M281.029 584.161L535.38 836.985L393.479 979.743L139.128 726.92L281.029 584.161Z" fill="currentColor"/><rect x="419.287" y="1301.03" width="509.629" height="201.284" transform="rotate(-135.173 419.287 1301.03)" fill="currentColor"/><path d="M416.881 1299.15L997.476 708.749L1069.65 779.717C1109.05 818.456 1109.56 881.805 1070.8 921.179L559.976 1440.03L416.881 1299.15Z" fill="currentColor"/><path d="M859.969 855.874L605.618 603.05L747.519 460.292L1001.87 713.115L859.969 855.874Z" fill="currentColor"/></svg>SWB back office · Phase 2</div>
+<h1>Build a service, then run one request through it</h1>
+<p class="lede">The Phase 2 exit test in one picture: an admin configures a service with no code, then a request travels from draft to a decision. Use three accounts, each in its own browser window.</p>
+<div class="accounts">
+<div class="acct main"><b>Admin</b><code>admin@swb.local</code><br><code>Admin@12345</code><small>Super Admin. Builds the service, starts and resubmits requests.</small></div>
+<div class="acct"><b>Licensing officer</b><code>officer1@swb.local</code><br><code>Test@12345</code><small>Licensing queue. Gets the Review task.</small></div>
+<div class="acct"><b>Operations lead</b><code>lead1@swb.local</code><br><code>Test@12345</code><small>Managers queue. Gets the Approval task.</small></div>
+</div>
+<div class="links"><span>Back office <code>http://localhost:3100</code></span><span>Emails (Mailpit) <code>http://localhost:8125</code></span><span>Local test passwords only</span></div>
+</div>
+</header>
+
+<section class="band">
+<div class="wrap">
+<h2>1 · Build the service (admin)</h2>
+<p class="sub">Work left to right under Configuration. Each station needs the ones before it. Details in TESTING.md sections 12–18.</p>
+<ol class="route">
+<li><div class="dot">1</div><b>Settings</b><span>Working days and hours drive task due times</span></li>
+<li><div class="dot">2</div><b>Masters</b><span>Lists the form picks from; holidays</span></li>
+<li><div class="dot">3</div><b>Queues</b><span>Licensing and managers have members</span></li>
+<li><div class="dot">4</div><b>Templates</b><span>Certificate PDF and emails, previewed</span></li>
+<li><div class="dot">5</div><b>Form</b><span>Fields and rules, then publish</span></li>
+<li><div class="dot">6</div><b>Process</b><span>Review, Approval, end stages; checks green; publish</span></li>
+<li><div class="dot">7</div><b>Service</b><span>Link form and process, readiness passes, activate</span></li>
+</ol>
+</div>
+</section>
+
+<section class="band grey">
+<div class="wrap">
+<h2>2 · Run a request</h2>
+<p class="sub">The thick line is the happy path. The loop above is "more information needed"; the branch below is a rejection from either decision.</p>
+<figure>
+<div class="scroll">
+<svg class="map" viewBox="0 0 1040 372" role="img" aria-label="A request goes from Draft to Review to Approval to Completed. From Review it can loop out to the applicant for more information and come back. Review or Approval can reject it.">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="13" markerHeight="13" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g stroke="currentColor" fill="none" stroke-linecap="round">
+<line x1="175" y1="190" x2="303" y2="190" stroke-width="5" marker-end="url(#ah)"/>
+<line x1="455" y1="190" x2="583" y2="190" stroke-width="5" marker-end="url(#ah)"/>
+<line x1="735" y1="190" x2="863" y2="190" stroke-width="5" marker-end="url(#ah)"/>
+<line x1="360" y1="160" x2="360" y2="90" stroke-width="2.5" marker-end="url(#ah)"/>
+<line x1="400" y1="86" x2="400" y2="156" stroke-width="2.5" stroke-dasharray="7 5" marker-end="url(#ah)"/>
+<path d="M380 220V322H861" stroke-width="2.5" marker-end="url(#ah)"/>
+<path d="M660 220V322" stroke-width="2.5"/>
+</g>
+<g stroke="currentColor" stroke-width="2">
+<rect x="25" y="160" width="150" height="60" rx="10" fill="var(--bg)"/>
+<rect x="305" y="160" width="150" height="60" rx="10" fill="var(--bg)" stroke-width="3"/>
+<rect x="585" y="160" width="150" height="60" rx="10" fill="var(--bg)" stroke-width="3"/>
+<rect x="865" y="160" width="150" height="60" rx="10" fill="currentColor"/>
+<rect x="280" y="28" width="200" height="58" rx="10" fill="var(--bg)" stroke-dasharray="7 5"/>
+<rect x="865" y="294" width="150" height="56" rx="10" fill="var(--bg)"/>
+</g>
+<text class="t" x="100" y="187" text-anchor="middle">Draft</text><text class="s" x="100" y="206" text-anchor="middle">admin starts it</text>
+<text class="t" x="380" y="187" text-anchor="middle">Review</text><text class="s" x="380" y="206" text-anchor="middle">officer1 · licensing</text>
+<text class="t" x="660" y="187" text-anchor="middle">Approval</text><text class="s" x="660" y="206" text-anchor="middle">lead1 · managers</text>
+<text class="t" x="940" y="187" text-anchor="middle" style="fill:var(--bg)">Completed</text><text class="s" x="940" y="206" text-anchor="middle" style="fill:var(--bg)">request closed</text>
+<text class="t" x="380" y="53" text-anchor="middle">Need more info</text><text class="s" x="380" y="72" text-anchor="middle">admin fixes marked fields</text>
+<text class="t" x="940" y="320" text-anchor="middle">Rejected</text><text class="s" x="940" y="338" text-anchor="middle">request closed</text>
+<text class="e" x="240" y="176" text-anchor="middle">Submit</text><text class="note" x="240" y="212" text-anchor="middle">auto-assign · email</text>
+<text class="e" x="520" y="176" text-anchor="middle">Looks good</text><text class="note" x="520" y="212" text-anchor="middle">assigns the lead</text>
+<text class="e" x="800" y="176" text-anchor="middle">Approve</text><text class="note" x="800" y="212" text-anchor="middle">PDF · email</text>
+<text class="e" x="350" y="122" text-anchor="end">Need more info</text><text class="note" x="350" y="139" text-anchor="end">comment required · email</text>
+<text class="e" x="410" y="122">Resubmit</text><text class="note" x="410" y="139">task reopens</text>
+<text class="e" x="390" y="268">Reject</text>
+<text class="e" x="670" y="268">Reject</text>
+<text class="note" x="520" y="312" text-anchor="middle">open tasks close</text>
+</svg>
+</div>
+<figcaption>A request keeps the form and process version it started on. While it waits for more information its task is on hold and the SLA clock pauses. Every move is written to the request's Activity panel.</figcaption>
+</figure>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2>3 · Step by step</h2>
+<p class="sub">Use either active service. Stage and button names come from each service's process, so they differ; the steps below use the diagram's names. Keep Mailpit open in another tab.</p>
+<div class="scroll"><table class="names stack">
+<thead><tr><th>In the diagram</th><th>Dummy service</th><th>NOC letter (example)</th></tr></thead>
+<tbody>
+<tr><td>Review stage</td><td>Intake</td><td>Review</td></tr>
+<tr><td>Looks good</td><td>Looks good</td><td>Request is in order</td></tr>
+<tr><td>Need more info</td><td>Need more info</td><td>Ask the applicant</td></tr>
+<tr><td>Approval stage</td><td>Approval</td><td>Manager approval</td></tr>
+<tr><td>Approve</td><td>Approve</td><td>Approve and issue</td></tr>
+<tr><td>Document</td><td>Dummy certificate</td><td>No objection certificate</td></tr>
+</tbody></table></div>
+<ol class="steps">
+<li><div><div class="who">Admin <em>admin@swb.local</em></div><p class="do">Requests → New request. Choose the service, enter an applicant name and an email you can watch in Mailpit, then Start draft.</p></div><ul class="check"><li>Status is Draft; Save draft keeps partial answers.</li><li>Submitting with a required field empty shows the field errors.</li></ul></li>
+<li><div><div class="who">Admin</div><p class="do">Fill in the form and Submit.</p></div><ul class="check"><li>Status In progress, stage Review.</li><li>The task is auto-assigned to officer1, with a due time in working hours.</li><li>Mailpit: "We received your request REQ-…".</li></ul></li>
+<li><div><div class="who">Licensing officer <em>officer1@swb.local</em></div><p class="do">Tasks → My tasks → open the request. Choose Need more info, write a comment and tick the fields to fix.</p></div><ul class="check"><li>Hidden fields are not shown; only editable fields can change.</li><li>Without a comment the decision is refused.</li><li>Status Need more info, task On hold, Mailpit email carries the comment.</li></ul></li>
+<li><div><div class="who">Admin</div><p class="do">Open the request, update the marked fields and click Send back to the officer.</p></div><ul class="check"><li>Only the marked fields are editable.</li><li>Status In progress again; officer1's task is open again.</li></ul></li>
+<li><div><div class="who">Licensing officer</div><p class="do">Choose Looks good.</p></div><ul class="check"><li>Stage Approval; a new task is assigned to lead1.</li><li>officer1 cannot act on lead1's task.</li></ul></li>
+<li><div><div class="who">Operations lead <em>lead1@swb.local</em></div><p class="do">Tasks → My tasks → open the request and Approve.</p></div><ul class="check"><li>Status Completed.</li><li>Documents shows the PDF and it opens.</li><li>Mailpit: the completion email.</li></ul></li>
+<li><div><div class="who">Any of the three</div><p class="do">Start a second request and choose Reject at Review or at Approval. Cancel a third one with a reason.</p></div><ul class="check"><li>Rejected and Cancelled requests close their open tasks.</li><li>The Activity panel lists every step; internal events are marked.</li></ul></li>
+<li><div><div class="who">Admin</div><p class="do">Leave a task past its due time (or mark officer1 away before submitting).</p></div><ul class="check"><li>Within 5 minutes the task shows Overdue and the dashboard counts it.</li><li>With officer1 away, new tasks go to another member or stay unassigned.</li></ul></li>
+</ol>
+</div>
+</section>
+
+<section class="band grey">
+<div class="wrap states">
+<div><h2>Request statuses</h2><p class="sub">What the Status column should show.</p>
+<div class="chain"><span class="pill">Draft</span><span class="arr">→</span><span class="pill">In progress</span><span class="arr">⇄</span><span class="pill dash">Need more info</span><span class="arr">→</span><span class="pill end">Completed</span><span class="pill end">Rejected</span><span class="pill end">Cancelled</span></div></div>
+<div><h2>Task statuses</h2><p class="sub">What the Tasks tabs should show.</p>
+<div class="chain"><span class="pill">Open</span><span class="arr">⇄</span><span class="pill dash">On hold</span><span class="arr">→</span><span class="pill end">Done</span><span class="pill end">Closed</span></div><p class="foot">Closed means the system closed it: the request moved on, was cancelled, or another task decided the stage.</p></div>
+</div>
+</section>
+
+<footer class="band"><div class="wrap foot">Full checklist: TESTING.md in the repository (Phase 2 is sections 12–21). Accounts and passwords are for the local Docker setup only.</div></footer>
+<script>{for(const t of document.querySelectorAll(".stack")){const h=[...t.rows[0].cells].map(c=>c.textContent);for(const r of t.tBodies[0].rows)[...r.cells].forEach((c,i)=>c.dataset.l=h[i]||"")}}</script>
+</body>
+</html>

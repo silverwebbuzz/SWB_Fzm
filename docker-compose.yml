@@ -1,0 +1,162 @@
+# SWB Free Zone platform — local development stack.
+# Start: docker compose up --build      Stop: docker compose down
+# Host ports are shifted (3100, 4100, 5442 ...) so they don't clash with other local projects.
+
+name: swb-freezone
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    ports:
+      - "5442:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    ports:
+      - "6389:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: ${POSTGRES_USER}
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      # Browsers use localhost:8180; containers reach Keycloak as keycloak:8080.
+      # Tokens are always issued for the public URL, so the API can validate them and
+      # call the admin API over the internal network.
+      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL}
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+    volumes:
+      - ./docker/keycloak/realm-staff.json:/opt/keycloak/data/import/realm-staff.json:ro
+      - ./docker/keycloak/themes/swb:/opt/keycloak/themes/swb:ro
+    ports:
+      - "8180:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  # One-shot, local only: lets the Keycloak admin console (master realm) work over plain HTTP.
+  # The staff realm already allows HTTP through its import file. Never do this in a shared environment.
+  keycloak-setup:
+    image: quay.io/keycloak/keycloak:26.8
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - >-
+        /opt/keycloak/bin/kcadm.sh config credentials --server http://keycloak:8080 --realm master
+        --user "$$KC_ADMIN" --password "$$KC_PASSWORD" --config /tmp/kcadm.config &&
+        /opt/keycloak/bin/kcadm.sh update realms/master -s sslRequired=NONE --config /tmp/kcadm.config &&
+        echo "Keycloak admin console ready on http://localhost:8180/admin"
+    environment:
+      KC_ADMIN: ${KEYCLOAK_ADMIN_USER}
+      KC_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+    restart: "no"
+    depends_on:
+      keycloak:
+        condition: service_healthy
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:latest
+    command: ["server", "-dir=/data", "-s3", "-s3.config=/etc/seaweedfs/s3.json", "-volume.max=5"]
+    volumes:
+      - s3data:/data
+      - ./docker/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+    ports:
+      - "8433:8333"
+
+  # HTML → PDF for generated documents. JavaScript is off and Chromium may only load the uploaded files.
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    command: ["gotenberg", "--chromium-disable-javascript=true", "--chromium-allow-list=^(file:///tmp/|data:).*", "--api-timeout=60s"]
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8125:8025"   # web UI: http://localhost:8125
+      - "1125:1025"   # SMTP
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    env_file: .env
+    environment:
+      NODE_ENV: development
+      PORT: "4000"
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
+      REDIS_URL: redis://redis:6379
+      KEYCLOAK_INTERNAL_URL: http://keycloak:8080
+    volumes:
+      - ./apps/api:/app/apps/api
+      - /app/apps/api/node_modules
+      - /app/apps/api/dist
+    ports:
+      - "4100:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_started
+      mailpit:
+        condition: service_started
+      gotenberg:
+        condition: service_started
+
+  admin:
+    build:
+      context: .
+      dockerfile: apps/admin/Dockerfile
+    environment:
+      NODE_ENV: development
+      API_INTERNAL_URL: http://api:4000
+      NEXT_PUBLIC_KEYCLOAK_ACCOUNT_URL: ${KEYCLOAK_PUBLIC_URL}/realms/${KEYCLOAK_REALM}/account
+      WATCHPACK_POLLING: "true"
+    volumes:
+      - ./apps/admin:/app/apps/admin
+      - /app/apps/admin/node_modules
+      - /app/apps/admin/.next
+    ports:
+      - "3100:3000"
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
+  redisdata:
+  s3data:

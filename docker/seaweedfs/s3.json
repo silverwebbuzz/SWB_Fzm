@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "swb-api",
+      "credentials": [{ "accessKey": "swb-local", "secretKey": "swb-local-secret" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

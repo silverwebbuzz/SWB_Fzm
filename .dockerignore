@@ -1,0 +1,12 @@
+**/node_modules
+**/.next
+**/dist
+**/.turbo
+.git
+.env
+login
+screenshot
+docs
+*.pdf
+*.xlsx
+*.md

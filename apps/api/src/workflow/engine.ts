@@ -1,0 +1,453 @@
+import { InjectQueue } from '@nestjs/bullmq';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Prisma, Request, Task } from '@prisma/client';
+import { Queue } from 'bullmq';
+import { AuditService } from '../audit/audit.service';
+import { AuthUser } from '../common/decorators';
+import { requireTenantId } from '../common/request-context';
+import { allFields, FormSchema, validateSubmission } from '../forms/schema';
+import { NotificationsService } from '../notifications/notifications.service';
+import { PrismaService, TenantTx } from '../prisma/prisma.service';
+import { ProcessDefinition, Stage, StageAction } from '../processes/definition';
+import { addWorkingHours, localDate, workingMinutesBetween } from '../tenants/calendar';
+import { TenantsService } from '../tenants/tenants';
+
+export const WORKFLOW_QUEUE = 'workflow';
+
+export type WorkflowJob =
+  | { kind: 'document'; tenantId: string; requestId: string; templateCode: string; stageKey: string }
+  | { kind: 'email'; tenantId: string; requestId: string; templateCode: string; stageKey: string; comment?: string }
+  | { kind: 'whatsapp'; tenantId: string; requestId: string; templateCode: string; stageKey: string }
+  | { kind: 'sweep' };
+
+type Tx = TenantTx;
+export type Actor = { id: string; name: string } | null;
+
+/** Work to do once the transaction that moved a request has committed. */
+interface AfterCommit {
+  assign: string[];
+  jobs: WorkflowJob[];
+  notify: { userId: string; title: string; body: string; link: string }[];
+}
+
+const OPENISH = ['OPEN', 'ON_HOLD'] as const;
+const actorName = (u: AuthUser) => `${u.firstName} ${u.lastName}`;
+
+export function stageOf(def: ProcessDefinition, key: string | null | undefined): Stage | undefined {
+  return def.stages.find((s) => s.key === key);
+}
+
+/**
+ * The process engine (M03). Moves requests through the stages of their pinned process version,
+ * creates and assigns tasks, keeps SLA timers and writes the request activity log.
+ */
+@Injectable()
+export class WorkflowEngine {
+  private readonly log = new Logger(WorkflowEngine.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly tenants: TenantsService,
+    private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
+    @InjectQueue(WORKFLOW_QUEUE) private readonly queue: Queue<WorkflowJob>,
+  ) {}
+
+  // ------------------------------------------------------------ helpers
+
+  private async nextNumber(tx: Tx): Promise<string> {
+    const year = new Date().getUTCFullYear();
+    const rows = await tx.$queryRaw<{ value: number }[]>`
+      INSERT INTO "Counter" ("tenantId", "key", "value") VALUES (${requireTenantId()}::uuid, ${`request:${year}`}, 1)
+      ON CONFLICT ("tenantId", "key") DO UPDATE SET "value" = "Counter"."value" + 1
+      RETURNING "value"`;
+    return `REQ-${year}-${String(rows[0].value).padStart(6, '0')}`;
+  }
+
+  /** Locks the request row for the rest of the transaction so concurrent task actions apply one at a time. */
+  private async lock(tx: Tx, requestId: string) {
+    await tx.$queryRaw`SELECT "id" FROM "Request" WHERE "id" = ${requestId}::uuid AND "tenantId" = ${requireTenantId()}::uuid FOR UPDATE`;
+    const req = await tx.request.findUnique({ where: { id: requestId }, include: { processVersion: true, formVersion: true, service: true } });
+    if (!req) throw new NotFoundException('Request not found');
+    return req;
+  }
+
+  private event(tx: Tx, requestId: string, e: { type: string; summary: string; actor: Actor; public?: boolean; data?: unknown }) {
+    return tx.requestEvent.create({
+      data: {
+        tenantId: requireTenantId(), requestId, type: e.type, summary: e.summary.slice(0, 500), actorId: e.actor?.id, actorName: e.actor?.name ?? 'System',
+        public: e.public ?? false, data: e.data === undefined ? undefined : (JSON.parse(JSON.stringify(e.data)) as Prisma.InputJsonValue),
+      },
+    });
+  }
+
+  private async today() {
+    const cal = await this.tenants.calendar();
+    return localDate(new Date(), cal.timezone);
+  }
+
+  /** Validates values against the form and checks that referenced master items and files exist. */
+  private async validateData(schema: FormSchema, data: Record<string, unknown>, draft: boolean, userId?: string, requestId?: string) {
+    const { value, errors } = validateSubmission(schema, data, { draft, today: await this.today() });
+    for (const f of allFields(schema)) {
+      const v = value[f.key];
+      if (v === undefined || errors[f.key]) continue;
+      if (f.type === 'master') {
+        const ids = Array.isArray(v) ? (v as string[]) : [v as string];
+        const found = await this.prisma.masterItem.count({ where: { id: { in: ids }, typeKey: f.masterType } });
+        if (found !== ids.length) errors[f.key] = 'Choose from the list';
+      }
+      if (f.type === 'file') {
+        const file = await this.prisma.fileObject.findUnique({ where: { id: v as string } });
+        const mine = file && (file.requestId === requestId || (!file.requestId && file.uploadedById === userId));
+        if (!mine) errors[f.key] = 'Upload the file again';
+      }
+    }
+    if (Object.keys(errors).length) throw new BadRequestException({ message: 'Some answers need attention', fieldErrors: errors });
+    return value;
+  }
+
+  private async linkFiles(tx: Tx, schema: FormSchema, data: Record<string, unknown>, requestId: string) {
+    const ids = allFields(schema).filter((f) => f.type === 'file').map((f) => data[f.key]).filter((v): v is string => typeof v === 'string');
+    if (ids.length) await tx.fileObject.updateMany({ where: { id: { in: ids }, requestId: null }, data: { requestId } });
+  }
+
+  private def(req: { processVersion: { definition: Prisma.JsonValue } }) {
+    return req.processVersion.definition as unknown as ProcessDefinition;
+  }
+
+  private schema(req: { formVersion: { schema: Prisma.JsonValue } | null }): FormSchema {
+    return (req.formVersion?.schema as unknown as FormSchema) ?? { sections: [] };
+  }
+
+  private async after(a: AfterCommit) {
+    for (const id of a.assign) await this.autoAssign(id).catch((e) => this.log.error(`Auto-assign failed for task ${id}: ${(e as Error).message}`));
+    for (const job of a.jobs) await this.queue.add(job.kind, job, { attempts: 4, backoff: { type: 'exponential', delay: 10_000 }, removeOnComplete: 500, removeOnFail: 1000 });
+    for (const n of a.notify) await this.notifications.notify(n.userId, { type: 'task', title: n.title, body: n.body, link: n.link }).catch(() => undefined);
+  }
+
+  // ------------------------------------------------------------ stages
+
+  /** Moves a request into a stage: closes it at an END stage, otherwise opens the stage's tasks. */
+  private async enterStage(tx: Tx, req: Request & { processVersion: { definition: Prisma.JsonValue } }, stageKey: string, actor: Actor, a: AfterCommit) {
+    const def = this.def(req);
+    const stage = stageOf(def, stageKey);
+    if (!stage) throw new BadRequestException(`The process has no stage "${stageKey}"`);
+    const tenantId = requireTenantId();
+
+    if (stage.type === 'END') {
+      const status = stage.outcome ?? 'COMPLETED';
+      await tx.task.updateMany({ where: { requestId: req.id, status: { in: [...OPENISH] } }, data: { status: 'CANCELLED', completedAt: new Date() } });
+      await tx.request.update({ where: { id: req.id }, data: { stageKey, status, closedAt: new Date(), returnedFields: [] } });
+      await this.event(tx, req.id, { type: 'closed', summary: `${stage.name} — request ${status.toLowerCase()}`, actor, public: true, data: { stage: stageKey, status } });
+    } else {
+      await tx.request.update({ where: { id: req.id }, data: { stageKey, status: 'IN_PROGRESS' } });
+      await this.event(tx, req.id, { type: 'stage_entered', summary: `Moved to ${stage.name}`, actor, public: true, data: { stage: stageKey, customerLabel: stage.customerLabel ?? stage.name } });
+      const cal = await this.tenants.calendar();
+      const queues = await tx.queue.findMany({ where: { code: { in: stage.tasks.map((t) => t.queue) } } });
+      for (const t of stage.tasks) {
+        const queue = queues.find((q) => q.code === t.queue);
+        const task = await tx.task.create({
+          data: {
+            tenantId, requestId: req.id, stageKey, templateKey: t.key, name: t.name, queueId: queue?.id ?? null,
+            autoAssign: t.assignment !== 'MANUAL', slaHours: t.slaHours ? Math.round(t.slaHours) : null,
+            dueAt: t.slaHours ? addWorkingHours(new Date(), t.slaHours, cal) : null,
+          },
+        });
+        await this.event(tx, req.id, { type: 'task_created', summary: `Task "${t.name}" opened${queue ? ` in ${queue.name}` : ''}`, actor: null, data: { taskId: task.id } });
+        if (task.autoAssign) a.assign.push(task.id);
+      }
+    }
+    for (const code of stage.documents ?? []) a.jobs.push({ kind: 'document', tenantId, requestId: req.id, templateCode: code, stageKey });
+    for (const code of stage.emails ?? []) a.jobs.push({ kind: 'email', tenantId, requestId: req.id, templateCode: code, stageKey });
+    for (const code of stage.whatsapp ?? []) a.jobs.push({ kind: 'whatsapp', tenantId, requestId: req.id, templateCode: code, stageKey });
+  }
+
+  // ------------------------------------------------------------ requests
+
+  /** Starts a draft request on the latest published form and process of an active service. */
+  async createDraft(input: { serviceId: string; applicantName: string; applicantEmail?: string }, user: AuthUser) {
+    const service = await this.prisma.service.findUnique({ where: { id: input.serviceId } });
+    if (!service) throw new NotFoundException('Service not found');
+    if (!service.processId) throw new BadRequestException('This service has no process');
+    const [pv, fv] = await Promise.all([
+      this.prisma.processVersion.findFirst({ where: { processId: service.processId, status: 'PUBLISHED' } }),
+      service.formId ? this.prisma.formVersion.findFirst({ where: { formId: service.formId, status: 'PUBLISHED' } }) : null,
+    ]);
+    if (!pv) throw new BadRequestException('Publish the service’s process first');
+    if (service.formId && !fv) throw new BadRequestException('Publish the service’s form first');
+    if (!service.active && !user.permissions.includes('services.manage')) throw new BadRequestException('This service is not active');
+
+    const req = await this.prisma.$transaction(async (tx) => {
+      const number = await this.nextNumber(tx);
+      const created = await tx.request.create({
+        data: {
+          tenantId: requireTenantId(), number, serviceId: service.id, processVersionId: pv.id, formVersionId: fv?.id ?? null,
+          applicantName: input.applicantName, applicantEmail: input.applicantEmail || null, createdById: user.id, status: 'DRAFT',
+        },
+      });
+      await this.event(tx, created.id, { type: 'created', summary: `Draft started${service.active ? '' : ' (test run of an inactive service)'}`, actor: { id: user.id, name: actorName(user) } });
+      return created;
+    });
+    await this.audit.record({ action: 'request.created', entityType: 'Request', entityId: req.id, summary: `Started ${req.number} for ${service.name}` });
+    return req;
+  }
+
+  async saveDraft(requestId: string, data: Record<string, unknown>, user: AuthUser) {
+    const req = await this.prisma.request.findUnique({ where: { id: requestId }, include: { formVersion: true } });
+    if (!req) throw new NotFoundException('Request not found');
+    if (req.status !== 'DRAFT') throw new BadRequestException('Only drafts can be edited this way');
+    const schema = this.schema(req);
+    const value = await this.validateData(schema, data, true, user.id, req.id);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.request.update({ where: { id: req.id }, data: { data: value as Prisma.InputJsonValue } });
+      await this.linkFiles(tx, schema, value, req.id);
+    });
+  }
+
+  async submit(requestId: string, user: AuthUser) {
+    const a: AfterCommit = { assign: [], jobs: [], notify: [] };
+    const actor = { id: user.id, name: actorName(user) };
+    const pre = await this.prisma.request.findUnique({ where: { id: requestId }, include: { formVersion: true } });
+    if (!pre) throw new NotFoundException('Request not found');
+    // Full validation (required fields, references) before taking the lock.
+    await this.validateData(this.schema(pre), pre.data as Record<string, unknown>, false, user.id, pre.id);
+    const req = await this.prisma.$transaction(async (tx) => {
+      const r = await this.lock(tx, requestId);
+      if (r.status !== 'DRAFT') throw new ConflictException('This request was already submitted');
+      await tx.request.update({ where: { id: r.id }, data: { submittedAt: new Date() } });
+      await this.event(tx, r.id, { type: 'submitted', summary: 'Request submitted', actor, public: true });
+      await this.enterStage(tx, r, this.def(r).initialStage, actor, a);
+      return r;
+    });
+    await this.after(a);
+    await this.audit.record({ action: 'request.submitted', entityType: 'Request', entityId: req.id, summary: `Submitted ${req.number}` });
+    return req;
+  }
+
+  /** The applicant answers a need-more-info return: changed values go back to the waiting task(s). */
+  async resubmit(requestId: string, data: Record<string, unknown>, user: AuthUser) {
+    const a: AfterCommit = { assign: [], jobs: [], notify: [] };
+    const actor = { id: user.id, name: actorName(user) };
+    const cal = await this.tenants.calendar();
+    const req = await this.prisma.$transaction(async (tx) => {
+      const r = await this.lock(tx, requestId);
+      if (r.status !== 'NEED_MORE_INFO') throw new ConflictException('This request is not waiting for more information');
+      const current = r.data as Record<string, unknown>;
+      const allowed = r.returnedFields.length ? new Set(r.returnedFields) : null;
+      const merged = { ...current };
+      for (const [k, v] of Object.entries(data)) if (!allowed || allowed.has(k)) merged[k] = v;
+      const schema = this.schema(r);
+      const value = await this.validateData(schema, merged, false, user.id, r.id);
+      const changed = Object.keys(value).filter((k) => JSON.stringify(value[k]) !== JSON.stringify(current[k]));
+      await tx.request.update({ where: { id: r.id }, data: { data: value as Prisma.InputJsonValue, status: 'IN_PROGRESS', returnedFields: [] } });
+      await this.linkFiles(tx, schema, value, r.id);
+      const held = await tx.task.findMany({ where: { requestId: r.id, status: 'ON_HOLD' } });
+      for (const t of held) {
+        const pausedMinutes = t.heldAt ? workingMinutesBetween(t.heldAt, new Date(), cal) : 0;
+        await tx.task.update({
+          where: { id: t.id },
+          data: { status: 'OPEN', heldAt: null, dueAt: t.dueAt && pausedMinutes ? addWorkingHours(t.dueAt, pausedMinutes / 60, cal) : t.dueAt },
+        });
+        if (t.assigneeId) a.notify.push({ userId: t.assigneeId, title: `${r.number} is back`, body: `The applicant answered your request for information on "${t.name}".`, link: `/requests/${r.id}` });
+      }
+      await this.event(tx, r.id, { type: 'resubmitted', summary: changed.length ? `Applicant resubmitted (${changed.length} answer${changed.length === 1 ? '' : 's'} changed)` : 'Applicant resubmitted without changes', actor, public: true, data: { changed } });
+      return r;
+    });
+    await this.after(a);
+    await this.audit.record({ action: 'request.resubmitted', entityType: 'Request', entityId: req.id, summary: `Resubmitted ${req.number}` });
+  }
+
+  async cancel(requestId: string, reason: string, user: AuthUser) {
+    const actor = { id: user.id, name: actorName(user) };
+    const req = await this.prisma.$transaction(async (tx) => {
+      const r = await this.lock(tx, requestId);
+      if (['COMPLETED', 'REJECTED', 'CANCELLED'].includes(r.status)) throw new ConflictException('This request is already closed');
+      await tx.task.updateMany({ where: { requestId: r.id, status: { in: [...OPENISH] } }, data: { status: 'CANCELLED', completedAt: new Date() } });
+      await tx.request.update({ where: { id: r.id }, data: { status: 'CANCELLED', closedAt: new Date(), returnedFields: [] } });
+      await this.event(tx, r.id, { type: 'cancelled', summary: `Cancelled: ${reason}`, actor, public: true, data: { reason } });
+      return r;
+    });
+    await this.audit.record({ action: 'request.cancelled', entityType: 'Request', entityId: req.id, summary: `Cancelled ${req.number}: ${reason}` });
+  }
+
+  async deleteDraft(requestId: string) {
+    const req = await this.prisma.request.findUnique({ where: { id: requestId } });
+    if (!req) throw new NotFoundException('Request not found');
+    if (req.status !== 'DRAFT') throw new BadRequestException('Only drafts can be deleted; cancel submitted requests instead');
+    await this.prisma.request.delete({ where: { id: requestId } });
+    await this.audit.record({ action: 'request.draft_deleted', entityType: 'Request', entityId: requestId, summary: `Deleted draft ${req.number}` });
+  }
+
+  // ------------------------------------------------------------ tasks
+
+  /** Roles that may pick up tasks in each queue the user belongs to. */
+  async myQueueIds(user: AuthUser): Promise<string[]> {
+    const roleIds = user.roles.map((r) => r.id);
+    if (!roleIds.length) return [];
+    const queues = await this.prisma.queue.findMany({ where: { roleIds: { hasSome: roleIds } }, select: { id: true } });
+    return queues.map((q) => q.id);
+  }
+
+  async canWork(task: Pick<Task, 'assigneeId' | 'queueId'>, user: AuthUser) {
+    if (user.permissions.includes('tasks.manage')) return true;
+    if (!user.permissions.includes('tasks.work')) return false;
+    if (task.assigneeId === user.id) return true;
+    return false;
+  }
+
+  async claim(taskId: string, user: AuthUser) {
+    const task = await this.prisma.task.findUnique({ where: { id: taskId } });
+    if (!task) throw new NotFoundException('Task not found');
+    if (task.status !== 'OPEN') throw new ConflictException('This task is not open');
+    const mine = await this.myQueueIds(user);
+    if (!user.permissions.includes('tasks.manage') && (!task.queueId || !mine.includes(task.queueId))) throw new ForbiddenException('This task is not in one of your queues');
+    const res = await this.prisma.task.updateMany({ where: { id: taskId, status: 'OPEN', assigneeId: null }, data: { assigneeId: user.id } });
+    if (!res.count) throw new ConflictException('Someone else picked up this task');
+    await this.prisma.requestEvent.create({ data: { tenantId: requireTenantId(), requestId: task.requestId, type: 'task_assigned', summary: `${actorName(user)} picked up "${task.name}"`, actorId: user.id, actorName: actorName(user) } });
+  }
+
+  /** Reassigns (or unassigns with null). Needs tasks.manage, except handing back your own task. */
+  async assign(taskId: string, assigneeId: string | null, user: AuthUser) {
+    const task = await this.prisma.task.findUnique({ where: { id: taskId }, include: { request: true } });
+    if (!task) throw new NotFoundException('Task not found');
+    if (!['OPEN', 'ON_HOLD'].includes(task.status)) throw new ConflictException('This task is closed');
+    const releasingOwn = assigneeId === null && task.assigneeId === user.id;
+    if (!releasingOwn && !user.permissions.includes('tasks.manage')) throw new ForbiddenException('You cannot reassign tasks');
+    let name = 'nobody';
+    if (assigneeId) {
+      const staff = await this.prisma.staffUser.findUnique({ where: { id: assigneeId } });
+      if (!staff || staff.status !== 'ACTIVE') throw new BadRequestException('Choose an active staff member');
+      name = `${staff.firstName} ${staff.lastName}`;
+    }
+    await this.prisma.task.update({ where: { id: taskId }, data: { assigneeId } });
+    await this.prisma.requestEvent.create({
+      data: { tenantId: requireTenantId(), requestId: task.requestId, type: 'task_assigned', summary: assigneeId ? `"${task.name}" assigned to ${name}` : `"${task.name}" returned to the queue`, actorId: user.id, actorName: actorName(user) },
+    });
+    if (assigneeId && assigneeId !== user.id) {
+      await this.notifications.notify(assigneeId, { type: 'task', title: `New task: ${task.name}`, body: `${task.request.number} was assigned to you by ${actorName(user)}.`, link: `/requests/${task.requestId}` });
+    }
+    await this.audit.record({ action: 'task.assigned', entityType: 'Task', entityId: taskId, summary: `${task.request.number} "${task.name}" → ${name}` });
+  }
+
+  /**
+   * Finishes a task with one of its actions. Staff may also change the fields the stage lets them edit.
+   * With a return-to-applicant action, `returnedFields` lists what the applicant must fix (empty = anything).
+   */
+  async complete(taskId: string, input: { action: string; comment?: string; data?: Record<string, unknown>; returnedFields?: string[] }, user: AuthUser) {
+    const a: AfterCommit = { assign: [], jobs: [], notify: [] };
+    const actor = { id: user.id, name: actorName(user) };
+    const pre = await this.prisma.task.findUnique({ where: { id: taskId } });
+    if (!pre) throw new NotFoundException('Task not found');
+    if (!(await this.canWork(pre, user))) throw new ForbiddenException('Pick up this task before working on it');
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const req = await this.lock(tx, pre.requestId);
+      const task = await tx.task.findUnique({ where: { id: taskId } });
+      if (!task || task.status !== 'OPEN') throw new ConflictException('This task is no longer open');
+      const def = this.def(req);
+      const stage = stageOf(def, task.stageKey);
+      const template = stage?.tasks.find((t) => t.key === task.templateKey);
+      const action: StageAction | undefined = template?.actions.find((x) => x.key === input.action);
+      if (!stage || !template || !action) throw new BadRequestException('That action is not available for this task');
+      const comment = input.comment?.trim() || undefined;
+      if (action.requiresComment && !comment) throw new BadRequestException('Add a comment for this action');
+
+      // Field edits allowed in this stage.
+      const schema = this.schema(req);
+      if (input.data && Object.keys(input.data).length) {
+        const editable = new Set(stage.editableFields ?? []);
+        const bad = Object.keys(input.data).filter((k) => !editable.has(k));
+        if (bad.length) throw new ForbiddenException(`These fields cannot be changed at this stage: ${bad.join(', ')}`);
+        const current = req.data as Record<string, unknown>;
+        const value = await this.validateData(schema, { ...current, ...input.data }, false, user.id, req.id);
+        const changed = Object.keys(input.data).filter((k) => JSON.stringify(value[k]) !== JSON.stringify(current[k]));
+        if (changed.length) {
+          await tx.request.update({ where: { id: req.id }, data: { data: value as Prisma.InputJsonValue } });
+          await this.linkFiles(tx, schema, value, req.id);
+          await this.event(tx, req.id, { type: 'data_changed', summary: `${actor.name} updated ${changed.join(', ')}`, actor, data: { changed, before: Object.fromEntries(changed.map((k) => [k, current[k]])) } });
+        }
+      }
+
+      if (action.email) a.jobs.push({ kind: 'email', tenantId: requireTenantId(), requestId: req.id, templateCode: action.email, stageKey: task.stageKey, comment });
+
+      if (action.returnToApplicant) {
+        const known = new Set(allFields(schema).map((f) => f.key));
+        const returned = (input.returnedFields ?? []).filter((k) => known.has(k));
+        await tx.task.update({ where: { id: task.id }, data: { status: 'ON_HOLD', heldAt: new Date(), outcome: action.key, comment } });
+        await tx.request.update({ where: { id: req.id }, data: { status: 'NEED_MORE_INFO', returnedFields: returned } });
+        await this.event(tx, req.id, { type: 'returned', summary: `More information requested${comment ? `: ${comment}` : ''}`, actor, public: true, data: { taskId: task.id, fields: returned, comment } });
+        return { req, moved: false };
+      }
+
+      await tx.task.update({ where: { id: task.id }, data: { status: 'COMPLETED', outcome: action.key, comment, completedById: user.id, completedAt: new Date(), assigneeId: task.assigneeId ?? user.id } });
+      await this.event(tx, req.id, { type: 'task_completed', summary: `"${task.name}": ${action.label}${comment ? ` — ${comment}` : ''}`, actor, data: { taskId: task.id, action: action.key, comment } });
+
+      if (action.to) {
+        await tx.task.updateMany({ where: { requestId: req.id, status: { in: [...OPENISH] } }, data: { status: 'CANCELLED', completedAt: new Date() } });
+        await this.enterStage(tx, req, action.to, actor, a);
+        return { req, moved: true };
+      }
+      const remaining = await tx.task.count({ where: { requestId: req.id, stageKey: task.stageKey, status: { in: [...OPENISH] } } });
+      if (remaining === 0) {
+        if (!stage.next) throw new BadRequestException('The process does not say where to go after this stage');
+        await this.enterStage(tx, req, stage.next, actor, a);
+        return { req, moved: true };
+      }
+      return { req, moved: false };
+    });
+
+    await this.after(a);
+    await this.audit.record({ action: 'task.completed', entityType: 'Task', entityId: taskId, summary: `${result.req.number} "${pre.name}": ${input.action}` });
+  }
+
+  // ------------------------------------------------------------ assignment
+
+  /**
+   * Gives an unassigned task to the queue member with the fewest open tasks (ties: longest since last assignment).
+   * Only active staff who perform tasks, are available and are not on leave today are considered.
+   */
+  async autoAssign(taskId: string): Promise<string | null> {
+    const task = await this.prisma.task.findUnique({ where: { id: taskId }, include: { queue: true, request: { select: { number: true } } } });
+    if (!task || task.status !== 'OPEN' || task.assigneeId || !task.autoAssign || !task.queue?.roleIds.length) return null;
+    const today = new Date(`${await this.today()}T00:00:00.000Z`);
+    const candidates = await this.prisma.staffUser.findMany({
+      where: {
+        status: 'ACTIVE', performsTasks: true, availability: 'AVAILABLE',
+        roles: { some: { roleId: { in: task.queue.roleIds } } },
+        leaves: { none: { startDate: { lte: today }, endDate: { gte: today } } },
+      },
+      select: { id: true, lastAssignedAt: true },
+    });
+    if (!candidates.length) return null;
+    const loads = await this.prisma.task.groupBy({ by: ['assigneeId'], where: { status: 'OPEN', assigneeId: { in: candidates.map((c) => c.id) } }, _count: true });
+    const load = (id: string) => loads.find((l) => l.assigneeId === id)?._count ?? 0;
+    const pick = [...candidates].sort((x, y) => load(x.id) - load(y.id) || (x.lastAssignedAt?.getTime() ?? 0) - (y.lastAssignedAt?.getTime() ?? 0))[0];
+
+    const res = await this.prisma.task.updateMany({ where: { id: task.id, status: 'OPEN', assigneeId: null }, data: { assigneeId: pick.id } });
+    if (!res.count) return null;
+    await this.prisma.staffUser.update({ where: { id: pick.id }, data: { lastAssignedAt: new Date() } });
+    const who = await this.prisma.staffUser.findUnique({ where: { id: pick.id }, select: { firstName: true, lastName: true } });
+    await this.prisma.requestEvent.create({
+      data: { tenantId: requireTenantId(), requestId: task.requestId, type: 'task_assigned', summary: `"${task.name}" auto-assigned to ${who?.firstName} ${who?.lastName}`, actorName: 'System' },
+    });
+    await this.notifications.notify(pick.id, { type: 'task', title: `New task: ${task.name}`, body: `${task.request.number} is waiting for you${task.dueAt ? `, due ${task.dueAt.toISOString().slice(0, 16).replace('T', ' ')} UTC` : ''}.`, link: `/requests/${task.requestId}` });
+    return pick.id;
+  }
+
+  /** Periodic pass for one tenant: retry assignment of waiting tasks and flag SLA breaches. */
+  async sweep() {
+    const waiting = await this.prisma.task.findMany({ where: { status: 'OPEN', assigneeId: null, autoAssign: true }, select: { id: true }, take: 500, orderBy: { createdAt: 'asc' } });
+    let assigned = 0;
+    for (const t of waiting) if (await this.autoAssign(t.id)) assigned++;
+
+    const overdue = await this.prisma.task.findMany({ where: { status: 'OPEN', breachedAt: null, dueAt: { lt: new Date() } }, include: { request: { select: { number: true } } }, take: 500 });
+    for (const t of overdue) {
+      const res = await this.prisma.task.updateMany({ where: { id: t.id, breachedAt: null }, data: { breachedAt: new Date() } });
+      if (!res.count) continue;
+      await this.prisma.requestEvent.create({ data: { tenantId: requireTenantId(), requestId: t.requestId, type: 'sla_breached', summary: `"${t.name}" is past its SLA`, actorName: 'System' } });
+      if (t.assigneeId) await this.notifications.notify(t.assigneeId, { type: 'sla', title: `Overdue: ${t.name}`, body: `${t.request.number} has passed its SLA.`, link: `/requests/${t.requestId}` }, { email: true });
+    }
+    return { assigned, breached: overdue.length };
+  }
+}

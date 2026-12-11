@@ -1,0 +1,15 @@
+{
+  "name": "swb-freezone",
+  "private": true,
+  "packageManager": "pnpm@10.34.9",
+  "scripts": {
+    "up": "docker compose up --build",
+    "down": "docker compose down",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test"
+  },
+  "devDependencies": {
+    "turbo": "^2.11.14"
+  }
+}

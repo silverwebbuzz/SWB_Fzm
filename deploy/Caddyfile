@@ -1,0 +1,25 @@
+# HTTPS reverse proxy. Caddy obtains and renews Let's Encrypt certificates automatically
+# once both DNS names point at this server and ports 80/443 are open.
+
+{$ADMIN_DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+	reverse_proxy admin:3000
+}
+
+{$AUTH_DOMAIN} {
+	encode zstd gzip
+	# The Keycloak admin console is only reachable from the listed office/VPN IPs.
+	@kcadmin {
+		path /admin*
+		not remote_ip {$KEYCLOAK_ADMIN_ALLOWED_IPS}
+	}
+	respond @kcadmin 403
+	reverse_proxy keycloak:8080
+}

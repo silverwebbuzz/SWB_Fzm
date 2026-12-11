@@ -1,0 +1,18 @@
+node_modules/
+dist/
+.next/
+.turbo/
+coverage/
+.env
+*.log
+.DS_Store
+# local-only files that must never be committed
+login
+
+# production secrets
+deploy/.env.production
+
+# reference material kept on this machine only (not pushed to the public repo)
+screenshot/
+*.pdf
+*.xlsx
