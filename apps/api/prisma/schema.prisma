@@ -1,6 +1,8 @@
 // SWB Free Zone platform data model.
 // Phase 1: M01 Identity & Access, audit log, files, notifications.
 // Phase 2: tenancy, M02 masters, M03 process engine, M04 forms & services, M08 templates.
+// Phase 3: customers (M05), companies and formation (M06), invoices and payments (M09 basic),
+//          document verification (M08).
 //
 // Multi-tenant: every tenant-owned table has a tenantId. The API scopes every query to the
 // signed-in tenant automatically (src/prisma/tenant-extension.ts); list new tenant-owned
@@ -84,9 +86,9 @@ model StaffUser {
   lastAssignedAt DateTime?
 
   roles         UserRole[]
-  leaves        Leave[]       @relation("LeaveUser")
+  leaves        Leave[]        @relation("LeaveUser")
   notifications Notification[]
-  tasks         Task[]        @relation("TaskAssignee")
+  tasks         Task[]         @relation("TaskAssignee")
 
   @@unique([tenantId, email])
   @@index([tenantId, status])
@@ -200,6 +202,8 @@ model FileObject {
   size         Int
   sha256       String
   uploadedById String?  @db.Uuid
+  /// Set instead of uploadedById when a customer uploaded the file on the portal.
+  customerId   String?  @db.Uuid
   /// Set when the file belongs to a request (form upload or generated document); staff working on requests may open it.
   requestId    String?  @db.Uuid
   createdAt    DateTime @default(now())
@@ -344,25 +348,25 @@ enum ServiceCategory {
 /// A service customers can request. Links one form and one process; a new request pins the
 /// latest published version of each.
 model Service {
-  id          String          @id @default(uuid()) @db.Uuid
-  tenantId    String          @db.Uuid
-  code        String
-  name        String
-  nameAr      String?
-  description String?
-  category    ServiceCategory
-  formId      String?         @db.Uuid
-  form        Form?           @relation(fields: [formId], references: [id], onDelete: SetNull)
-  processId   String?         @db.Uuid
-  process     Process?        @relation(fields: [processId], references: [id], onDelete: SetNull)
+  id              String          @id @default(uuid()) @db.Uuid
+  tenantId        String          @db.Uuid
+  code            String
+  name            String
+  nameAr          String?
+  description     String?
+  category        ServiceCategory
+  formId          String?         @db.Uuid
+  form            Form?           @relation(fields: [formId], references: [id], onDelete: SetNull)
+  processId       String?         @db.Uuid
+  process         Process?        @relation(fields: [processId], references: [id], onDelete: SetNull)
   /// Documents the applicant must upload, added to the form as a last section.
-  documentGroupId String?        @db.Uuid
-  documentGroup   DocumentGroup? @relation(fields: [documentGroupId], references: [id], onDelete: SetNull)
-  active      Boolean         @default(false)
-  sortOrder   Int             @default(0)
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
-  requests    Request[]
+  documentGroupId String?         @db.Uuid
+  documentGroup   DocumentGroup?  @relation(fields: [documentGroupId], references: [id], onDelete: SetNull)
+  active          Boolean         @default(false)
+  sortOrder       Int             @default(0)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  requests        Request[]
 
   @@unique([tenantId, code])
 }
@@ -493,18 +497,29 @@ model Request {
   applicantEmail   String?
   /// Staff user who raised it (test runs and requests filed on a customer's behalf).
   createdById      String?        @db.Uuid
+  /// Customer who raised it on the portal.
+  customerId       String?        @db.Uuid
+  customer         CustomerUser?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  /// The company the request is about (formation, amendments, visas ...).
+  companyId        String?        @db.Uuid
+  company          Company?       @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  /// FORM: data follows the service's form. FORMATION: data is a snapshot of a formation application,
+  /// validated and kept by the formation module (no form version).
+  source           String         @default("FORM")
   submittedAt      DateTime?
   closedAt         DateTime?
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
 
-  tasks            Task[]
-  events           RequestEvent[]
-  documents        GeneratedDocument[]
+  tasks     Task[]
+  events    RequestEvent[]
+  documents GeneratedDocument[]
 
   @@unique([tenantId, number])
   @@index([tenantId, status])
   @@index([tenantId, serviceId])
+  @@index([customerId])
+  @@index([companyId])
 }
 
 enum TaskStatus {
@@ -517,31 +532,31 @@ enum TaskStatus {
 }
 
 model Task {
-  id             String     @id @default(uuid()) @db.Uuid
-  tenantId       String     @db.Uuid
-  requestId      String     @db.Uuid
-  request        Request    @relation(fields: [requestId], references: [id], onDelete: Cascade)
-  stageKey       String
-  templateKey    String
-  name           String
-  queueId        String?    @db.Uuid
-  queue          Queue?     @relation(fields: [queueId], references: [id], onDelete: SetNull)
-  assigneeId     String?    @db.Uuid
-  assignee       StaffUser? @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  id            String     @id @default(uuid()) @db.Uuid
+  tenantId      String     @db.Uuid
+  requestId     String     @db.Uuid
+  request       Request    @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  stageKey      String
+  templateKey   String
+  name          String
+  queueId       String?    @db.Uuid
+  queue         Queue?     @relation(fields: [queueId], references: [id], onDelete: SetNull)
+  assigneeId    String?    @db.Uuid
+  assignee      StaffUser? @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
   /// Auto-assign when created (and retry while unassigned), or leave in the queue for someone to claim.
-  autoAssign     Boolean    @default(true)
-  status         TaskStatus @default(OPEN)
-  slaHours       Int?
-  dueAt          DateTime?
-  breachedAt     DateTime?
+  autoAssign    Boolean    @default(true)
+  status        TaskStatus @default(OPEN)
+  slaHours      Int?
+  dueAt         DateTime?
+  breachedAt    DateTime?
   /// Time spent waiting for the applicant is not counted against the SLA.
-  heldAt         DateTime?
-  outcome        String?
-  comment        String?
-  completedById  String?    @db.Uuid
-  completedAt    DateTime?
-  createdAt      DateTime   @default(now())
-  updatedAt      DateTime   @updatedAt
+  heldAt        DateTime?
+  outcome       String?
+  comment       String?
+  completedById String?    @db.Uuid
+  completedAt   DateTime?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
 
   @@index([tenantId, status, assigneeId])
   @@index([tenantId, status, queueId])
@@ -551,33 +566,307 @@ model Task {
 
 /// The request's activity log, shown on the request page.
 model RequestEvent {
-  id         BigInt   @id @default(autoincrement())
-  tenantId   String   @db.Uuid
-  requestId  String   @db.Uuid
-  request    Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
-  at         DateTime @default(now())
-  type       String
-  summary    String
-  actorId    String?  @db.Uuid
-  actorName  String?
+  id        BigInt   @id @default(autoincrement())
+  tenantId  String   @db.Uuid
+  requestId String   @db.Uuid
+  request   Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  at        DateTime @default(now())
+  type      String
+  summary   String
+  actorId   String?  @db.Uuid
+  actorName String?
   /// Shown to the applicant on the customer portal (Phase 3).
-  public     Boolean  @default(false)
-  data       Json?
+  public    Boolean  @default(false)
+  data      Json?
 
   @@index([requestId, at])
 }
 
 model GeneratedDocument {
-  id              String   @id @default(uuid()) @db.Uuid
-  tenantId        String   @db.Uuid
-  requestId       String   @db.Uuid
-  request         Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  id              String    @id @default(uuid()) @db.Uuid
+  tenantId        String    @db.Uuid
+  requestId       String    @db.Uuid
+  request         Request   @relation(fields: [requestId], references: [id], onDelete: Cascade)
   templateCode    String
   templateVersion Int
   name            String
-  fileId          String   @db.Uuid
+  fileId          String    @db.Uuid
   stageKey        String?
-  createdAt       DateTime @default(now())
+  /// Code in the document's QR link (/verify/<code>); anyone holding the document can check it.
+  verifyCode      String?   @unique
+  /// SHA-256 of the issued file, shown on the verification page.
+  sha256          String?
+  /// Revoked documents show as "no longer valid" on the verification page.
+  revokedAt       DateTime?
+  createdAt       DateTime  @default(now())
 
   @@index([requestId])
+}
+
+// ---------------------------------------------------------------- Customers (M05)
+
+enum CustomerStatus {
+  ACTIVE
+  INACTIVE
+}
+
+/// A person who signs in to the customer portal (Keycloak "customer" realm). Created on first sign-in.
+model CustomerUser {
+  id          String         @id @default(uuid()) @db.Uuid
+  tenantId    String         @db.Uuid
+  keycloakId  String?        @unique
+  email       String
+  firstName   String
+  lastName    String
+  phone       String?
+  locale      String         @default("en")
+  status      CustomerStatus @default(ACTIVE)
+  /// Notification channels and other choices: { email, sms, whatsapp, marketing }.
+  preferences Json           @default("{}")
+  lastLoginAt DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  companies    CompanyUser[]
+  requests     Request[]
+  applications FormationApplication[]
+
+  @@unique([tenantId, email])
+}
+
+// ---------------------------------------------------------------- Companies (M06)
+
+enum CompanyStatus {
+  /// Application paid and being processed by the back office.
+  IN_FORMATION
+  ACTIVE
+  REJECTED
+  SUSPENDED
+  EXPIRED
+  CANCELLED
+}
+
+enum FormationType {
+  STANDARD
+  /// Fast track: same steps, shorter SLAs, extra fee.
+  FAWRI
+  /// A company moving its registration from another jurisdiction.
+  REDOMICILIATION
+}
+
+/// The company record: licence, people, activities, users, requests and documents hang off it.
+model Company {
+  id                String        @id @default(uuid()) @db.Uuid
+  tenantId          String        @db.Uuid
+  name              String
+  nameAr            String?
+  /// Names proposed on the application, in order of preference.
+  proposedNames     String[]
+  formationType     FormationType @default(STANDARD)
+  status            CompanyStatus @default(IN_FORMATION)
+  legalFormId       String?       @db.Uuid
+  packageId         String?       @db.Uuid
+  licenceType       String?
+  licenceNumber     String?
+  issueDate         DateTime?     @db.Date
+  expiryDate        DateTime?     @db.Date
+  /// Share capital in AED, number of shares.
+  shareCapital      Int?
+  shareCount        Int?
+  visaQuota         Int           @default(0)
+  visasRequested    Int           @default(0)
+  establishmentCard Boolean       @default(false)
+  officeType        String?
+  email             String?
+  phone             String?
+  address           String?
+  /// Nature of business and other application details; custom record fields (Record fields → Company).
+  details           Json          @default("{}")
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  people     CompanyPerson[]
+  activities CompanyActivity[]
+  users      CompanyUser[]
+  requests   Request[]
+
+  @@unique([tenantId, licenceNumber])
+  @@index([tenantId, status])
+}
+
+/// A shareholder, director, manager, secretary or beneficial owner. One person may hold several roles.
+model CompanyPerson {
+  id                 String    @id @default(uuid()) @db.Uuid
+  tenantId           String    @db.Uuid
+  companyId          String    @db.Uuid
+  company            Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  /// SHAREHOLDER, DIRECTOR, MANAGER, SECRETARY, UBO
+  roles              String[]
+  /// INDIVIDUAL or CORPORATE
+  kind               String
+  firstName          String?
+  lastName           String?
+  corporateName      String?
+  /// Nationality (individuals) or place of incorporation (corporate), a "country" master item.
+  countryId          String?   @db.Uuid
+  dateOfBirth        DateTime? @db.Date
+  passportNumber     String?
+  passportExpiry     DateTime? @db.Date
+  registrationNumber String?
+  email              String?
+  phone              String?
+  /// Percentage of shares (0-100, two decimals).
+  sharePercent       Decimal?  @db.Decimal(5, 2)
+  /// KYC files and other details: { passportFileId, photoFileId, coiFileId, throughKey ... }.
+  details            Json      @default("{}")
+  sortOrder          Int       @default(0)
+
+  @@index([companyId])
+}
+
+model CompanyActivity {
+  id         String  @id @default(uuid()) @db.Uuid
+  tenantId   String  @db.Uuid
+  companyId  String  @db.Uuid
+  company    Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  activityId String  @db.Uuid
+  isPrimary  Boolean @default(false)
+
+  @@unique([companyId, activityId])
+}
+
+enum CompanyUserRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+/// Portal access to a company. Invited users have an email and no customer until they sign in.
+model CompanyUser {
+  id           String          @id @default(uuid()) @db.Uuid
+  tenantId     String          @db.Uuid
+  companyId    String          @db.Uuid
+  company      Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  customerId   String?         @db.Uuid
+  customer     CustomerUser?   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  invitedEmail String?
+  role         CompanyUserRole @default(MEMBER)
+  invitedById  String?         @db.Uuid
+  createdAt    DateTime        @default(now())
+
+  @@unique([companyId, customerId])
+  @@unique([companyId, invitedEmail])
+}
+
+enum ApplicationStatus {
+  DRAFT
+  /// Checked and invoiced; waiting for the customer to pay.
+  AWAITING_PAYMENT
+  /// Paid (or transfer proof sent): a company and a request exist.
+  SUBMITTED
+  CANCELLED
+}
+
+/// A company formation application while the customer fills in the wizard. Step answers live in `data`
+/// (validated by src/formation/steps.ts); submitting creates the company and its request.
+model FormationApplication {
+  id          String            @id @default(uuid()) @db.Uuid
+  tenantId    String            @db.Uuid
+  customerId  String            @db.Uuid
+  customer    CustomerUser      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  type        FormationType     @default(STANDARD)
+  status      ApplicationStatus @default(DRAFT)
+  /// Steps answered so far (keys from src/formation/steps.ts).
+  completed   String[]
+  data        Json              @default("{}")
+  invoiceId   String?           @db.Uuid
+  companyId   String?           @db.Uuid
+  requestId   String?           @db.Uuid
+  submittedAt DateTime?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  @@index([tenantId, customerId])
+}
+
+// ---------------------------------------------------------------- Billing (M09 basic)
+
+enum InvoiceStatus {
+  UNPAID
+  /// A bank transfer proof is waiting for Finance.
+  PENDING_REVIEW
+  PAID
+  CANCELLED
+}
+
+/// Amounts are in fils (1 AED = 100 fils) so sums never suffer from floating point.
+model Invoice {
+  id            String        @id @default(uuid()) @db.Uuid
+  tenantId      String        @db.Uuid
+  /// INV-2027-000001, unique per tenant.
+  number        String
+  customerId    String?       @db.Uuid
+  companyId     String?       @db.Uuid
+  applicationId String?       @db.Uuid
+  requestId     String?       @db.Uuid
+  /// What paying it releases: FORMATION (more purposes in Phase 6).
+  purpose       String
+  /// [{ code, description, quantity, unitAmount, amount, vatable }] in fils.
+  lines         Json
+  subtotal      Int
+  discount      Int           @default(0)
+  vatRate       Decimal       @db.Decimal(5, 2)
+  vatAmount     Int
+  total         Int
+  currency      String        @default("AED")
+  promoCode     String?
+  status        InvoiceStatus @default(UNPAID)
+  issuedAt      DateTime      @default(now())
+  paidAt        DateTime?
+  invoiceFileId String?       @db.Uuid
+  receiptFileId String?       @db.Uuid
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  payments Payment[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId, status])
+  @@index([customerId])
+  @@index([requestId])
+}
+
+enum PaymentMethod {
+  CARD
+  BANK_TRANSFER
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REJECTED
+}
+
+model Payment {
+  id           String        @id @default(uuid()) @db.Uuid
+  tenantId     String        @db.Uuid
+  invoiceId    String        @db.Uuid
+  invoice      Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  method       PaymentMethod
+  status       PaymentStatus @default(PENDING)
+  amount       Int
+  /// Card: the gateway adapter and its reference.
+  gateway      String?
+  gatewayRef   String?
+  /// Bank transfer: the customer's proof and their transfer reference.
+  proofFileId  String?       @db.Uuid
+  reference    String?
+  reviewedById String?       @db.Uuid
+  reviewedAt   DateTime?
+  reviewNote   String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([invoiceId])
 }

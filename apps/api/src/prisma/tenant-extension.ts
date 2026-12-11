@@ -16,6 +16,7 @@ export const TENANT_MODELS = new Set<string>([
   'MasterType', 'MasterItem', 'Template', 'Form', 'FormVersion', 'Service',
   'Queue', 'Process', 'ProcessVersion', 'Request', 'Task', 'RequestEvent', 'GeneratedDocument', 'Counter',
   'DocumentGroup', 'CustomFieldSet', 'RiskConfig',
+  'CustomerUser', 'Company', 'CompanyPerson', 'CompanyActivity', 'CompanyUser', 'FormationApplication', 'Invoice', 'Payment',
 ]);
 
 const WHERE_OPS = new Set([

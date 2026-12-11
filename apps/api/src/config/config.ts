@@ -32,6 +32,18 @@ const schema = z.object({
   DEFAULT_TENANT_CODE: z.string().optional(),
   /** Gotenberg (HTML → PDF) for generated documents. */
   GOTENBERG_URL: z.url().optional(),
+
+  // ---- Customer portal (Phase 3)
+  /** Public URL of the customer portal; tenants may override it with Settings → portal URL. */
+  PORTAL_URL: z.url().default('http://localhost:3200'),
+  /** Keycloak realm and client for customers (self-registration, email verification). */
+  KEYCLOAK_CUSTOMER_REALM: z.string().min(1).default('customer'),
+  KEYCLOAK_PORTAL_CLIENT_ID: z.string().min(1).default('portal'),
+  KEYCLOAK_PORTAL_CLIENT_SECRET: z.string().min(1),
+  /** Card payments: "test" is a built-in simulated gateway for development and UAT only. */
+  PAYMENT_GATEWAY: z.enum(['test', 'none']).default('test'),
+  /** Signs gateway callbacks. Use a long random value outside local development. */
+  PAYMENT_SIGNING_SECRET: z.string().min(16),
 });
 
 export type AppConfig = z.infer<typeof schema>;

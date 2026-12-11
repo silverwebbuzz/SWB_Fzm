@@ -22,6 +22,9 @@ import { TenantsModule } from './tenants/tenants';
 import { WorkflowModule } from './workflow/requests';
 import { RiskModule } from './risk/risk';
 import { ConfigCoreModule } from './config-core/config-core';
+import { BillingModule } from './billing/billing';
+import { PortalModule } from './portal/portal';
+import { CompaniesModule } from './companies/companies';
 
 @Module({
   imports: [
@@ -45,6 +48,9 @@ import { ConfigCoreModule } from './config-core/config-core';
     WorkflowModule,
     RiskModule,
     ConfigCoreModule,
+    BillingModule,
+    PortalModule,
+    CompaniesModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },

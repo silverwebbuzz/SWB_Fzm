@@ -76,6 +76,7 @@ export const SYSTEM_MASTER_TYPES: SystemMasterType[] = [
       { key: 'licenceType', label: 'Licence type', type: 'select', options: LICENCE, inList: true },
       { key: 'price', label: 'Price (AED)', labelAr: 'السعر (درهم)', type: 'money', required: true, min: 0, inList: true },
       { key: 'visaQuota', label: 'Visa quota', labelAr: 'حصة التأشيرات', type: 'number', min: 0, max: 100, inList: true },
+      { key: 'includedActivities', label: 'Activities included', labelAr: 'الأنشطة المشمولة', type: 'number', min: 1, max: 50, inList: true },
       { key: 'durationMonths', label: 'Duration (months)', type: 'number', min: 1, max: 60 },
       { key: 'description', label: 'Description', type: 'textarea' },
     ],
@@ -95,6 +96,15 @@ export const SYSTEM_MASTER_TYPES: SystemMasterType[] = [
       { key: 'validFrom', label: 'Valid from', type: 'date', inList: true },
       { key: 'validTo', label: 'Valid to', type: 'date', inList: true },
       { key: 'maxUses', label: 'Maximum uses', type: 'number', min: 1 },
+    ],
+  },
+  {
+    key: 'fee', section: 'GENERAL', name: 'Fees', nameAr: 'الرسوم', description: 'Fee schedule used for quotes and invoices. Formation fees use fixed codes (REGISTRATION, EXTRA_ACTIVITY, IMMIGRATION_CARD, FAWRI, REDOMICILIATION); add-ons are offered in the formation wizard.',
+    fields: [
+      { key: 'amount', label: 'Amount (AED, before VAT)', labelAr: 'المبلغ (درهم، قبل الضريبة)', type: 'money', required: true, min: 0, inList: true },
+      { key: 'category', label: 'Used for', labelAr: 'الاستخدام', type: 'select', required: true, inList: true, options: [{ value: 'FORMATION', label: 'Formation fee' }, { value: 'ADDON', label: 'Add-on (customer chooses)' }, { value: 'SERVICE', label: 'Service fee' }] },
+      { key: 'vatable', label: 'VAT applies', labelAr: 'تخضع للضريبة', type: 'boolean', inList: true },
+      { key: 'description', label: 'Description for the customer', type: 'textarea', maxLength: 500 },
     ],
   },
   {
@@ -269,9 +279,9 @@ export function sampleItems(): Record<string, SampleItem[]> {
       cat('ACC', 'Accountant', 'محاسب'), cat('SLS', 'Sales Executive', 'مندوب مبيعات'), cat('ENG', 'Software Engineer', 'مهندس برمجيات'), cat('PRO', 'Public Relations Officer', 'مندوب علاقات عامة'),
     ],
     package: [
-      { code: 'FLEXI-0', name: 'Flexi desk, no visa (sample)', attributes: { licenceType: 'COMMERCIAL', price: 12500, visaQuota: 0, durationMonths: 12 } },
-      { code: 'FLEXI-1', name: 'Flexi desk, 1 visa (sample)', attributes: { licenceType: 'COMMERCIAL', price: 14900, visaQuota: 1, durationMonths: 12 } },
-      { code: 'OFFICE-3', name: 'Private office, 3 visas (sample)', attributes: { licenceType: 'COMMERCIAL', price: 32000, visaQuota: 3, durationMonths: 12 } },
+      { code: 'FLEXI-0', name: 'Flexi desk, no visa (sample)', attributes: { licenceType: 'COMMERCIAL', price: 12500, visaQuota: 0, includedActivities: 3, durationMonths: 12 } },
+      { code: 'FLEXI-1', name: 'Flexi desk, 1 visa (sample)', attributes: { licenceType: 'COMMERCIAL', price: 14900, visaQuota: 1, includedActivities: 3, durationMonths: 12 } },
+      { code: 'OFFICE-3', name: 'Private office, 3 visas (sample)', attributes: { licenceType: 'COMMERCIAL', price: 32000, visaQuota: 3, includedActivities: 5, durationMonths: 12 } },
     ],
     holiday: [
       { code: '2026-COMMEMORATION', name: 'Commemoration Day', nameAr: 'يوم الشهيد', attributes: { date: '2026-12-01' } },
@@ -279,6 +289,17 @@ export function sampleItems(): Record<string, SampleItem[]> {
       { code: '2027-NEWYEAR', name: "New Year's Day", nameAr: 'رأس السنة الميلادية', attributes: { date: '2027-01-01' } },
       { code: '2027-COMMEMORATION', name: 'Commemoration Day', nameAr: 'يوم الشهيد', attributes: { date: '2027-12-01' } },
       { code: '2027-NATIONAL', name: 'National Day', nameAr: 'اليوم الوطني', attributes: { date: '2027-12-02', endDate: '2027-12-03' } },
+    ],
+    fee: [
+      { code: 'REGISTRATION', name: 'Registration fee', nameAr: 'رسوم التسجيل', attributes: { amount: 1000, category: 'FORMATION', vatable: true } },
+      { code: 'EXTRA_ACTIVITY', name: 'Additional activity (each)', nameAr: 'نشاط إضافي', attributes: { amount: 1000, category: 'FORMATION', vatable: true, description: 'For each activity beyond those included in the package' } },
+      { code: 'IMMIGRATION_CARD', name: 'Establishment (immigration) card', nameAr: 'بطاقة المنشأة', attributes: { amount: 2000, category: 'FORMATION', vatable: false, description: 'Needed before any visa can be issued' } },
+      { code: 'FAWRI', name: 'Fawri fast-track', nameAr: 'المسار السريع (فوري)', attributes: { amount: 2500, category: 'FORMATION', vatable: true } },
+      { code: 'REDOMICILIATION', name: 'Redomiciliation review', nameAr: 'مراجعة نقل التسجيل', attributes: { amount: 3000, category: 'FORMATION', vatable: true } },
+      { code: 'BANK_ASSIST', name: 'Bank account opening assistance', nameAr: 'المساعدة في فتح حساب بنكي', attributes: { amount: 1500, category: 'ADDON', vatable: true, description: 'Introduction to a partner bank and help with the application' } },
+      { code: 'ACCOUNTING_SETUP', name: 'Accounting setup', nameAr: 'إعداد المحاسبة', attributes: { amount: 2000, category: 'ADDON', vatable: true, description: 'Chart of accounts and bookkeeping for the first quarter' } },
+      { code: 'VAT_REG', name: 'VAT registration', nameAr: 'التسجيل في ضريبة القيمة المضافة', attributes: { amount: 1250, category: 'ADDON', vatable: true } },
+      { code: 'CT_REG', name: 'Corporate tax registration', nameAr: 'التسجيل في ضريبة الشركات', attributes: { amount: 750, category: 'ADDON', vatable: true } },
     ],
     promo_code: [{ code: 'WELCOME10', name: 'Welcome discount (sample)', attributes: { discountType: 'PERCENT', value: 10, maxUses: 100 } }],
     document_type: [

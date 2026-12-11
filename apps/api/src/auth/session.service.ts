@@ -5,11 +5,17 @@ import { config } from '../config/config';
 import { InjectRedis } from '../redis/redis.module';
 
 export const SESSION_COOKIE = 'swb_sid';
+/** Customer portal sessions use their own cookie, so staff and customer sessions never mix (even on one host). */
+export const CUSTOMER_SESSION_COOKIE = 'swb_csid';
+
+export type SessionKind = 'staff' | 'customer';
 const ABSOLUTE_MAX_MS = 24 * 3600 * 1000;
 
 export interface SessionData {
   userId: string;
   tenantId: string;
+  /** Missing on sessions created before Phase 3: those are staff sessions. */
+  kind?: SessionKind;
   idToken?: string;
   createdAt: number;
 }
@@ -25,9 +31,9 @@ export class SessionService {
     return this.ttl;
   }
 
-  async create(userId: string, tenantId: string, idToken?: string): Promise<string> {
+  async create(userId: string, tenantId: string, idToken?: string, kind: SessionKind = 'staff'): Promise<string> {
     const sid = randomBytes(32).toString('base64url');
-    const data: SessionData = { userId, tenantId, idToken, createdAt: Date.now() };
+    const data: SessionData = { userId, tenantId, kind, idToken, createdAt: Date.now() };
     await this.redis
       .multi()
       .set(`sess:${sid}`, JSON.stringify(data), 'EX', this.ttl)

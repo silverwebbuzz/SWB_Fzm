@@ -3,9 +3,10 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import { PERMISSION_CATALOG, SUPER_ADMIN_ROLE } from '../src/auth/permissions';
 import { sampleItems, SYSTEM_MASTER_TYPES } from '../src/masters/system-types';
 import { DEFAULT_CALENDAR } from '../src/tenants/calendar';
+import { seedFormation } from './formation-seed';
 
 /** Bump when starter roles gain permissions, so existing tenants receive them once. */
-const SEED_VERSION = 3;
+const SEED_VERSION = 4;
 
 const ROLES: { code: string; name: string; group: string; parent?: string; description: string; permissions: string[] | 'ALL'; addedIn?: Record<number, string[]> }[] = [
   { code: SUPER_ADMIN_ROLE, name: 'Super Admin', group: 'System', description: 'Full access to everything, including roles', permissions: 'ALL' },
@@ -13,17 +14,17 @@ const ROLES: { code: string; name: string; group: string; parent?: string; descr
     code: 'system_admin', name: 'System Administrator', group: 'System', parent: SUPER_ADMIN_ROLE,
     description: 'Manages staff accounts, roles, configuration and the audit log',
     permissions: ['dashboard.view', 'users.view', 'users.create', 'users.update', 'users.deactivate', 'users.assign_roles', 'roles.view', 'roles.manage', 'leaves.view', 'leaves.manage', 'audit.view'],
-    addedIn: { 2: ['settings.manage', 'masters.view', 'masters.manage', 'templates.view', 'templates.manage', 'forms.view', 'forms.manage', 'processes.view', 'processes.manage', 'services.view', 'services.manage', 'requests.view', 'requests.create', 'requests.cancel', 'tasks.work', 'tasks.manage'], 3: ['risk.view', 'risk.manage'] },
+    addedIn: { 2: ['settings.manage', 'masters.view', 'masters.manage', 'templates.view', 'templates.manage', 'forms.view', 'forms.manage', 'processes.view', 'processes.manage', 'services.view', 'services.manage', 'requests.view', 'requests.create', 'requests.cancel', 'tasks.work', 'tasks.manage'], 3: ['risk.view', 'risk.manage'], 4: ['companies.view', 'customers.view', 'customers.manage', 'billing.view'] },
   },
   {
     code: 'operations_lead', name: 'Operations Lead', group: 'Operations', parent: 'system_admin', description: 'Leads the back-office teams',
     permissions: ['dashboard.view', 'users.view', 'leaves.view', 'leaves.manage', 'audit.view'],
-    addedIn: { 2: ['masters.view', 'templates.view', 'forms.view', 'processes.view', 'services.view', 'requests.view', 'requests.create', 'requests.cancel', 'tasks.work', 'tasks.manage'], 3: ['risk.view'] },
+    addedIn: { 2: ['masters.view', 'templates.view', 'forms.view', 'processes.view', 'services.view', 'requests.view', 'requests.create', 'requests.cancel', 'tasks.work', 'tasks.manage'], 3: ['risk.view'], 4: ['companies.view', 'customers.view', 'billing.view'] },
   },
-  { code: 'licensing_officer', name: 'Licensing Officer', group: 'Licensing', parent: 'operations_lead', description: 'Name booking, application review, licence issue', permissions: ['dashboard.view'], addedIn: { 2: ['masters.view', 'requests.view', 'tasks.work'] } },
-  { code: 'compliance_officer', name: 'Compliance Officer (CS0)', group: 'Compliance', parent: 'operations_lead', description: 'KYC, screening, risk and EDD checks', permissions: ['dashboard.view'], addedIn: { 2: ['masters.view', 'requests.view', 'tasks.work'], 3: ['risk.view', 'risk.manage'] } },
-  { code: 'finance_officer', name: 'Finance Officer', group: 'Finance', parent: 'operations_lead', description: 'Payment review, refunds, ERP updates', permissions: ['dashboard.view'], addedIn: { 2: ['masters.view', 'requests.view', 'tasks.work'] } },
-  { code: 'pro_officer', name: 'PRO Officer', group: 'Immigration', parent: 'operations_lead', description: 'Establishment cards, visas, government submissions', permissions: ['dashboard.view'], addedIn: { 2: ['masters.view', 'requests.view', 'tasks.work'] } },
+  { code: 'licensing_officer', name: 'Licensing Officer', group: 'Licensing', parent: 'operations_lead', description: 'Name booking, application review, licence issue', permissions: ['dashboard.view'], addedIn: { 2: ['masters.view', 'requests.view', 'tasks.work'], 4: ['companies.view', 'customers.view'] } },
+  { code: 'compliance_officer', name: 'Compliance Officer (CS0)', group: 'Compliance', parent: 'operations_lead', description: 'KYC, screening, risk and EDD checks', permissions: ['dashboard.view'], addedIn: { 2: ['masters.view', 'requests.view', 'tasks.work'], 3: ['risk.view', 'risk.manage'], 4: ['companies.view', 'customers.view'] } },
+  { code: 'finance_officer', name: 'Finance Officer', group: 'Finance', parent: 'operations_lead', description: 'Payment review, refunds, ERP updates', permissions: ['dashboard.view'], addedIn: { 2: ['masters.view', 'requests.view', 'tasks.work'], 4: ['companies.view', 'billing.view'] } },
+  { code: 'pro_officer', name: 'PRO Officer', group: 'Immigration', parent: 'operations_lead', description: 'Establishment cards, visas, government submissions', permissions: ['dashboard.view'], addedIn: { 2: ['masters.view', 'requests.view', 'tasks.work'], 4: ['companies.view'] } },
 ];
 
 const QUEUES = [
@@ -243,8 +244,12 @@ export async function setupTenant(prisma: PrismaClient, input: TenantInput) {
     });
   }
 
+  // Phase 3: company formation (templates, the Company new process, the service and its initial process).
+  await seedFormation(prisma, tenantId);
+
   if (fromVersion < SEED_VERSION) {
-    await prisma.tenant.update({ where: { id: tenantId }, data: { settings: { ...DEFAULT_CALENDAR, ...settings, seedVersion: SEED_VERSION } } });
+    const fresh = ((await prisma.tenant.findUniqueOrThrow({ where: { id: tenantId } })).settings ?? {}) as Record<string, unknown>;
+    await prisma.tenant.update({ where: { id: tenantId }, data: { settings: { ...DEFAULT_CALENDAR, ...fresh, seedVersion: SEED_VERSION } } });
   }
   return { tenant, admin };
 }

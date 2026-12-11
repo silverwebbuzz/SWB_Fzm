@@ -1,5 +1,5 @@
 # HTTPS reverse proxy. Caddy obtains and renews Let's Encrypt certificates automatically
-# once both DNS names point at this server and ports 80/443 are open.
+# once every DNS name points at this server and ports 80/443 are open.
 
 {$ADMIN_DOMAIN} {
 	encode zstd gzip
@@ -11,6 +11,18 @@
 		-Server
 	}
 	reverse_proxy admin:3000
+}
+
+{$PORTAL_DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+	reverse_proxy portal:3000
 }
 
 {$AUTH_DOMAIN} {

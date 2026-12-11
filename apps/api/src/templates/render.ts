@@ -1,7 +1,9 @@
 /**
  * Template rendering: {{ path.to.value }} with optional filters, e.g. {{ request.submittedAt | date }}.
- * Values are HTML-escaped in HTML output. There is no code execution: only lookups and the filters below.
+ * Values are HTML-escaped in HTML output, except `blocks.*`: trusted fragments built (and escaped) by the server.
+ * There is no code execution: only lookups and the filters below.
  */
+export const escapeHtmlText = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 export type TemplateContext = Record<string, unknown>;
 
 const TOKEN = /\{\{\s*([a-zA-Z_][\w.]*)\s*((?:\|\s*[a-z]+\s*)*)\}\}/g;
@@ -54,6 +56,8 @@ export function render(template: string, ctx: TemplateContext, opts: { html: boo
     if (v === undefined) missing.add(path);
     for (const f of filterPart.split('|').map((x) => x.trim()).filter(Boolean)) v = applyFilter(v, f, opts.timezone ?? 'Asia/Dubai');
     const s = display(v);
+    // blocks.* are HTML fragments the server builds itself (tables of shareholders, the QR code), escaped at source.
+    if (opts.html && path.startsWith('blocks.')) return s;
     return opts.html ? escapeHtml(s) : s;
   });
   return { output, missing: [...missing] };

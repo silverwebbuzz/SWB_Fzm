@@ -1,6 +1,7 @@
 import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { Job, Queue } from 'bullmq';
+import { randomBytes } from 'node:crypto';
 import { runForTenant } from '../common/request-context';
 import { FilesService } from '../files/files';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -11,6 +12,12 @@ import { RequestContextBuilder } from './context';
 import { WORKFLOW_QUEUE, WorkflowEngine, WorkflowJob } from './engine';
 
 const SWEEP_EVERY_MS = 5 * 60 * 1000;
+
+/** 10 characters without look-alikes (no 0/O, 1/I/L), about 50 bits: unguessable, easy to type from paper. */
+export function verificationCode(): string {
+  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  return [...randomBytes(10)].map((b) => alphabet[b % alphabet.length]).join('');
+}
 
 /**
  * Side effects of stage changes (documents, emails, WhatsApp) and the periodic sweep that
@@ -61,7 +68,14 @@ export class WorkflowProcessor extends WorkerHost implements OnApplicationBootst
       await this.event(d.requestId, d.tenantId, 'template_skipped', `Template "${d.templateCode}" is missing or inactive; nothing was ${d.kind === 'document' ? 'generated' : 'sent'}`);
       return;
     }
-    const ctx = await this.contexts.build(d.requestId, d.kind === 'email' && d.comment ? { task: { comment: d.comment } } : {});
+    // Documents carry a QR code linking to the public verification page.
+    let verify: { code: string; url: string } | undefined;
+    if (d.kind === 'document') {
+      const tenant = await this.platform.tenant.findUniqueOrThrow({ where: { id: d.tenantId } });
+      const code = verificationCode();
+      verify = { code, url: `${TenantsService.portalUrlOf(tenant)}/verify/${code}` };
+    }
+    const ctx = await this.contexts.build(d.requestId, d.kind === 'email' && d.comment ? { task: { comment: d.comment } } : verify ? { document: { code: verify.code, verifyUrl: verify.url } } : {});
     const out = this.templates.renderTemplate(tpl, ctx, d.kind === 'document' ? await this.tenants.branding() : {});
     const req = await this.prisma.request.findUniqueOrThrow({ where: { id: d.requestId }, select: { number: true, applicantEmail: true } });
 
@@ -70,7 +84,7 @@ export class WorkflowProcessor extends WorkerHost implements OnApplicationBootst
       const name = `${req.number} ${tpl.name}.${pdf ? 'pdf' : 'html'}`;
       const file = await this.files.storeBuffer({ buffer: pdf ?? Buffer.from(out.html!, 'utf8'), name, mimeType: pdf ? 'application/pdf' : 'text/html', requestId: d.requestId });
       await this.prisma.generatedDocument.create({
-        data: { tenantId: d.tenantId, requestId: d.requestId, templateCode: tpl.code, templateVersion: tpl.version, name: tpl.name, fileId: file.id, stageKey: d.stageKey },
+        data: { tenantId: d.tenantId, requestId: d.requestId, templateCode: tpl.code, templateVersion: tpl.version, name: tpl.name, fileId: file.id, stageKey: d.stageKey, verifyCode: verify!.code, sha256: file.sha256 },
       });
       await this.event(d.requestId, d.tenantId, 'document_generated', `Generated "${tpl.name}" (template v${tpl.version})${out.missing.length ? `; empty variables: ${out.missing.join(', ')}` : ''}`, true, { fileId: file.id });
       return;

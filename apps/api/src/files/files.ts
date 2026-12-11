@@ -9,12 +9,24 @@ import type { Response } from 'express';
 import { createHash, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { AuditService } from '../audit/audit.service';
-import { AuthUser, CurrentUser } from '../common/decorators';
+import { AuthCustomer, AuthUser, CurrentUser } from '../common/decorators';
 import { config } from '../config/config';
 import { PrismaService } from '../prisma/prisma.service';
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const ALLOWED = new Set(['image/png', 'image/jpeg', 'image/webp', 'application/pdf']);
+
+/** The first bytes must match the declared type, so a renamed file cannot pass as a PDF or an image. */
+export function looksLike(mime: string, buf: Buffer): boolean {
+  const starts = (...b: number[]) => b.every((x, i) => buf[i] === x);
+  switch (mime) {
+    case 'application/pdf': return starts(0x25, 0x50, 0x44, 0x46);
+    case 'image/png': return starts(0x89, 0x50, 0x4e, 0x47);
+    case 'image/jpeg': return starts(0xff, 0xd8, 0xff);
+    case 'image/webp': return starts(0x52, 0x49, 0x46, 0x46) && buf.subarray(8, 12).toString('ascii') === 'WEBP';
+    default: return false;
+  }
+}
 
 /** File storage on S3-compatible object storage (SeaweedFS locally). Files are streamed through the API so every download is access-checked. */
 @Injectable()
@@ -50,9 +62,19 @@ export class FilesService implements OnModuleInit {
   }
 
   async upload(file: Express.Multer.File | undefined, user: AuthUser) {
+    return this.save(file, { uploadedById: user.id });
+  }
+
+  /** A customer upload on the portal (KYC documents, transfer proofs). */
+  async uploadForCustomer(file: Express.Multer.File | undefined, customer: AuthCustomer) {
+    return this.save(file, { customerId: customer.id });
+  }
+
+  private async save(file: Express.Multer.File | undefined, owner: { uploadedById?: string; customerId?: string }) {
     if (!file) throw new BadRequestException('No file received (field name must be "file")');
     if (!ALLOWED.has(file.mimetype)) throw new BadRequestException('Only PNG, JPEG, WebP and PDF files are allowed');
     if (file.size > MAX_BYTES) throw new BadRequestException('Files must be 10 MB or smaller');
+    if (!looksLike(file.mimetype, file.buffer)) throw new BadRequestException('The file content does not match its type');
 
     const now = new Date();
     const id = randomUUID();
@@ -61,14 +83,14 @@ export class FilesService implements OnModuleInit {
     await this.s3.send(new PutObjectCommand({ Bucket: config.S3_BUCKET, Key: key, Body: file.buffer, ContentType: file.mimetype }));
 
     const saved = await this.prisma.fileObject.create({
-      data: { id, tenantId: requireTenantId(), bucket: config.S3_BUCKET, key, originalName: file.originalname.slice(0, 200), mimeType: file.mimetype, size: file.size, sha256, uploadedById: user.id },
+      data: { id, tenantId: requireTenantId(), bucket: config.S3_BUCKET, key, originalName: file.originalname.slice(0, 200), mimeType: file.mimetype, size: file.size, sha256, ...owner },
     });
     await this.audit.record({ action: 'file.uploaded', entityType: 'FileObject', entityId: id, summary: `Uploaded ${saved.originalName} (${file.size} bytes)` });
     return saved;
   }
 
   /** Stores bytes produced by the server itself (generated documents). */
-  async storeBuffer(input: { buffer: Buffer; name: string; mimeType: string; requestId?: string; uploadedById?: string }) {
+  async storeBuffer(input: { buffer: Buffer; name: string; mimeType: string; requestId?: string; uploadedById?: string; customerId?: string }) {
     const now = new Date();
     const id = randomUUID();
     const key = `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, '0')}/${id}`;
@@ -77,7 +99,7 @@ export class FilesService implements OnModuleInit {
     return this.prisma.fileObject.create({
       data: {
         id, tenantId: requireTenantId(), bucket: config.S3_BUCKET, key, originalName: input.name.slice(0, 200), mimeType: input.mimeType,
-        size: input.buffer.length, sha256, uploadedById: input.uploadedById, requestId: input.requestId,
+        size: input.buffer.length, sha256, uploadedById: input.uploadedById, requestId: input.requestId, customerId: input.customerId,
       },
     });
   }
@@ -98,7 +120,36 @@ export class FilesService implements OnModuleInit {
   }
 
   async stream(id: string, user: AuthUser, res: Response) {
-    const file = await this.findAllowed(id, user);
+    return this.send(await this.findAllowed(id, user), res);
+  }
+
+  /**
+   * Files a customer may open: their own uploads; uploads by customers on requests of their companies; generated
+   * documents once the request is completed (released); and their invoices and receipts.
+   */
+  async findForCustomer(id: string, customer: AuthCustomer) {
+    const file = await this.prisma.fileObject.findUnique({ where: { id } });
+    if (!file) throw new NotFoundException('File not found');
+    if (file.customerId === customer.id) return file;
+    const invoice = await this.prisma.invoice.count({ where: { customerId: customer.id, OR: [{ invoiceFileId: id }, { receiptFileId: id }] } });
+    if (invoice) return file;
+    if (file.requestId) {
+      const req = await this.prisma.request.findUnique({ where: { id: file.requestId }, select: { status: true, customerId: true, companyId: true } });
+      const member = req && (req.customerId === customer.id || (!!req.companyId && (await this.prisma.companyUser.count({ where: { companyId: req.companyId, customerId: customer.id } })) > 0));
+      if (member) {
+        if (file.customerId) return file;
+        const generated = await this.prisma.generatedDocument.count({ where: { fileId: id, revokedAt: null } });
+        if (generated && req.status === 'COMPLETED') return file;
+      }
+    }
+    throw new ForbiddenException('You cannot open this file');
+  }
+
+  async streamForCustomer(id: string, customer: AuthCustomer, res: Response) {
+    return this.send(await this.findForCustomer(id, customer), res);
+  }
+
+  private async send(file: { bucket: string; key: string; originalName: string; mimeType: string; size: number }, res: Response) {
     const obj = await this.s3.send(new GetObjectCommand({ Bucket: file.bucket, Key: file.key }));
     const safeName = file.originalName.replace(/[^\w.\- ]+/g, '_');
     res.setHeader('content-type', file.mimeType);

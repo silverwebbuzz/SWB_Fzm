@@ -23,6 +23,7 @@ services:
       - "443:443/udp"
     environment:
       ADMIN_DOMAIN: ${ADMIN_DOMAIN}
+      PORTAL_DOMAIN: ${PORTAL_DOMAIN}
       AUTH_DOMAIN: ${AUTH_DOMAIN}
       KEYCLOAK_ADMIN_ALLOWED_IPS: ${KEYCLOAK_ADMIN_ALLOWED_IPS}
     volumes:
@@ -31,6 +32,7 @@ services:
       - caddy_config:/config
     depends_on:
       - admin
+      - portal
       - keycloak
 
   postgres:
@@ -79,8 +81,10 @@ services:
       KC_PROXY_HEADERS: xforwarded
       KC_HTTP_ENABLED: "true"
       KC_HEALTH_ENABLED: "true"
-      # Values substituted into keycloak/realm-staff.json on first import
+      # Values substituted into keycloak/realm-*.json on first import
       ADMIN_DOMAIN: ${ADMIN_DOMAIN}
+      PORTAL_DOMAIN: ${PORTAL_DOMAIN}
+      KEYCLOAK_PORTAL_CLIENT_SECRET: ${KEYCLOAK_PORTAL_CLIENT_SECRET}
       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET}
       KEYCLOAK_SERVICE_CLIENT_SECRET: ${KEYCLOAK_SERVICE_CLIENT_SECRET}
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL}
@@ -92,6 +96,7 @@ services:
       SMTP_FROM_ADDRESS: ${SMTP_FROM_ADDRESS}
     volumes:
       - ./keycloak/realm-staff.json:/opt/keycloak/data/import/realm-staff.json:ro
+      - ./keycloak/realm-customer.json:/opt/keycloak/data/import/realm-customer.json:ro
       - ../docker/keycloak/themes/swb:/opt/keycloak/themes/swb:ro
     depends_on:
       postgres:
@@ -118,11 +123,12 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       ADMIN_URL: https://${ADMIN_DOMAIN}
+      PORTAL_URL: https://${PORTAL_DOMAIN}
       KEYCLOAK_PUBLIC_URL: https://${AUTH_DOMAIN}
       KEYCLOAK_INTERNAL_URL: http://keycloak:8080
       GOTENBERG_URL: http://gotenberg:3000
-      # The first tenant is seeded on ADMIN_DOMAIN; unknown host names are refused.
-      DEFAULT_TENANT_DOMAINS: ${ADMIN_DOMAIN}
+      # The first tenant is seeded on its back-office and portal domains; unknown host names are refused.
+      DEFAULT_TENANT_DOMAINS: ${ADMIN_DOMAIN},${PORTAL_DOMAIN}
     depends_on:
       postgres:
         condition: service_healthy
@@ -148,6 +154,20 @@ services:
         API_INTERNAL_URL: http://api:4000
         NEXT_PUBLIC_KEYCLOAK_ACCOUNT_URL: https://${AUTH_DOMAIN}/realms/${KEYCLOAK_REALM}/account
     image: swb-admin:latest
+    environment:
+      NODE_ENV: production
+    depends_on:
+      - api
+
+  portal:
+    <<: *restart
+    build:
+      context: ..
+      dockerfile: apps/portal/Dockerfile.prod
+      args:
+        API_INTERNAL_URL: http://api:4000
+        NEXT_PUBLIC_KEYCLOAK_ACCOUNT_URL: https://${AUTH_DOMAIN}/realms/${KEYCLOAK_CUSTOMER_REALM}/account
+    image: swb-portal:latest
     environment:
       NODE_ENV: production
     depends_on:

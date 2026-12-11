@@ -9,7 +9,10 @@ export interface RequestContext {
   actor?: { id: string; email: string };
   /** The tenant every database query is scoped to (see prisma/tenant-extension.ts). */
   tenantId?: string;
-  /** Public origin of the back office for this tenant (e.g. https://backoffice.zone.ae), used for sign-in redirects and links. */
+  /**
+   * Public origin the browser used (e.g. https://backoffice.zone.ae or https://portal.zone.ae), set only when the
+   * host is one of the tenant's domains. Used for sign-in redirects and links.
+   */
   origin?: string;
 }
 
@@ -19,7 +22,7 @@ export function currentContext(): RequestContext | undefined {
   return storage.getStore();
 }
 
-/** The back-office origin for the current request, falling back to ADMIN_URL. */
+/** The origin the browser used for this request, or `fallback` (ADMIN_URL, PORTAL_URL) when the host is not a tenant domain. */
 export function currentOrigin(fallback: string): string {
   return storage.getStore()?.origin ?? fallback;
 }

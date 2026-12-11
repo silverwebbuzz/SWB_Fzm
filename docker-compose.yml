@@ -53,6 +53,7 @@ services:
       KC_HEALTH_ENABLED: "true"
     volumes:
       - ./docker/keycloak/realm-staff.json:/opt/keycloak/data/import/realm-staff.json:ro
+      - ./docker/keycloak/realm-customer.json:/opt/keycloak/data/import/realm-customer.json:ro
       - ./docker/keycloak/themes/swb:/opt/keycloak/themes/swb:ro
     ports:
       - "8180:8080"
@@ -78,10 +79,14 @@ services:
         /opt/keycloak/bin/kcadm.sh config credentials --server http://keycloak:8080 --realm master
         --user "$$KC_ADMIN" --password "$$KC_PASSWORD" --config /tmp/kcadm.config &&
         /opt/keycloak/bin/kcadm.sh update realms/master -s sslRequired=NONE --config /tmp/kcadm.config &&
+        (/opt/keycloak/bin/kcadm.sh get realms/customer --config /tmp/kcadm.config >/dev/null 2>&1 ||
+         /opt/keycloak/bin/kcadm.sh create realms -f /opt/keycloak/data/import/realm-customer.json --config /tmp/kcadm.config) &&
         echo "Keycloak admin console ready on http://localhost:8180/admin"
     environment:
       KC_ADMIN: ${KEYCLOAK_ADMIN_USER}
       KC_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+    volumes:
+      - ./docker/keycloak/realm-customer.json:/opt/keycloak/data/import/realm-customer.json:ro
     restart: "no"
     depends_on:
       keycloak:
@@ -156,7 +161,27 @@ services:
     depends_on:
       - api
 
+  # Customer portal (Phase 3): http://localhost:3200
+  portal:
+    build:
+      context: .
+      dockerfile: apps/portal/Dockerfile
+    environment:
+      NODE_ENV: development
+      API_INTERNAL_URL: http://api:4000
+      NEXT_PUBLIC_KEYCLOAK_ACCOUNT_URL: ${KEYCLOAK_PUBLIC_URL}/realms/customer/account
+      WATCHPACK_POLLING: "true"
+    volumes:
+      - ./apps/portal:/app/apps/portal
+      - /app/apps/portal/node_modules
+      - /app/apps/portal/.next
+    ports:
+      - "3200:3000"
+    depends_on:
+      - api
+
 volumes:
   pgdata:
   redisdata:
   s3data:
+

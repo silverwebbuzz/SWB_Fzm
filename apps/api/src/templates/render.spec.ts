@@ -21,4 +21,10 @@ describe('render', () => {
   it('lists variables', () => {
     expect(variablesIn('{{a.b}} {{ a.b | upper }} {{c}}')).toEqual(['a.b', 'c']);
   });
+
+  it('keeps server-built blocks as HTML but escapes everything else', () => {
+    const ctx = { blocks: { table: '<table><tr><td>A</td></tr></table>' }, data: { name: '<b>x</b>' } };
+    expect(render('{{ blocks.table }}{{ data.name }}', ctx, { html: true }).output).toBe('<table><tr><td>A</td></tr></table>&lt;b&gt;x&lt;/b&gt;');
+    expect(render('{{ blocks.table }}', ctx, { html: false }).output).toBe('<table><tr><td>A</td></tr></table>');
+  });
 });

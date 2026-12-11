@@ -8,6 +8,7 @@ import { pageArgs, PageQuery } from '../common/pagination';
 import { requireTenantId } from '../common/request-context';
 import { definitionErrors } from '../forms/forms';
 import { PrismaService } from '../prisma/prisma.service';
+import { WorkflowHooks } from '../workflow/hooks';
 import { checkDefinition, definitionSchema, EMPTY_PROCESS, ProcessDefinition, referencesOf } from './definition';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -49,7 +50,12 @@ export interface DefinitionReport {
 
 @Injectable()
 export class ProcessesService {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly hooks: WorkflowHooks) {}
+
+  /** System steps a process can attach to stages and actions. */
+  hookCatalog() {
+    return this.hooks.list();
+  }
 
   async list(q: PageQuery) {
     const where: Prisma.ProcessWhereInput = q.search ? { OR: [{ name: { contains: q.search, mode: 'insensitive' } }, { code: { contains: q.search, mode: 'insensitive' } }] } : {};
@@ -136,6 +142,13 @@ export class ProcessesService {
     checkTpl(refs.documents, 'DOCUMENT');
     checkTpl(refs.emails, 'EMAIL');
     checkTpl(refs.whatsapp, 'WHATSAPP');
+    for (const [keys, where] of [[refs.stageHooks, 'stage'], [refs.actionHooks, 'action']] as const) {
+      for (const k of keys) {
+        const h = this.hooks.get(k);
+        if (!h) errors.push(`System step "${k}" does not exist`);
+        else if (!h.on.includes(where)) errors.push(`System step "${h.label}" cannot be used on ${where === 'stage' ? 'a stage' : 'an action'}`);
+      }
+    }
     return { valid: errors.length === 0, errors, warnings, definition: def };
   }
 
@@ -249,6 +262,12 @@ export class ProcessesController {
   @RequirePermissions('processes.view')
   list(@Query() q: PageQuery) {
     return this.processes.list(q);
+  }
+
+  @Get('hooks')
+  @RequirePermissions('processes.view')
+  hooks() {
+    return this.processes.hookCatalog();
   }
 
   @Post('validate')

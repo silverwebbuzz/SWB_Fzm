@@ -14,7 +14,8 @@ import { ProcessesController, ProcessesService, QueuesController, QueuesService 
 import { TemplatesModule } from '../templates/templates';
 import { TenantsModule } from '../tenants/tenants';
 import { RequestContextBuilder } from './context';
-import { stageOf, WORKFLOW_QUEUE, WorkflowEngine } from './engine';
+import { staffRequester, stageOf, WORKFLOW_QUEUE, WorkflowEngine } from './engine';
+import { WorkflowHooks } from './hooks';
 import { ServicesController, ServicesService } from './services';
 import { WorkflowProcessor } from './workflow.processor';
 
@@ -312,14 +313,14 @@ export class RequestsController {
   @Post()
   @RequirePermissions('requests.create')
   create(@Body() dto: CreateRequestDto, @CurrentUser() user: AuthUser) {
-    return this.engine.createDraft(dto, user);
+    return this.engine.createDraft(dto, staffRequester(user));
   }
 
   @Put(':id/data')
   @RequirePermissions('requests.create')
   async saveDraft(@Param('id', ParseUUIDPipe) id: string, @Body() dto: DataDto, @CurrentUser() user: AuthUser) {
     await this.queries.assertCanView(id, user);
-    await this.engine.saveDraft(id, dto.data, user);
+    await this.engine.saveDraft(id, dto.data, staffRequester(user));
     return this.queries.getRequest(id, user);
   }
 
@@ -328,7 +329,7 @@ export class RequestsController {
   @RequirePermissions('requests.create')
   async submit(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
     await this.queries.assertCanView(id, user);
-    await this.engine.submit(id, user);
+    await this.engine.submit(id, staffRequester(user));
     return this.queries.getRequest(id, user);
   }
 
@@ -337,7 +338,7 @@ export class RequestsController {
   @RequirePermissions('requests.create')
   async resubmit(@Param('id', ParseUUIDPipe) id: string, @Body() dto: DataDto, @CurrentUser() user: AuthUser) {
     await this.queries.assertCanView(id, user);
-    await this.engine.resubmit(id, dto.data, user);
+    await this.engine.resubmit(id, dto.data, staffRequester(user));
     return this.queries.getRequest(id, user);
   }
 
@@ -407,8 +408,8 @@ export class TasksController {
 @Module({
   imports: [BullModule.registerQueue({ name: WORKFLOW_QUEUE }), TenantsModule, TemplatesModule, FilesModule],
   controllers: [ProcessesController, QueuesController, ServicesController, RequestsController, TasksController],
-  providers: [ProcessesService, QueuesService, ServicesService, WorkflowEngine, WorkQueries, RequestContextBuilder, WorkflowProcessor],
-  exports: [WorkQueries],
+  providers: [ProcessesService, QueuesService, ServicesService, WorkflowEngine, WorkQueries, RequestContextBuilder, WorkflowProcessor, WorkflowHooks],
+  exports: [WorkQueries, WorkflowEngine, WorkflowHooks, RequestContextBuilder],
 })
 export class WorkflowModule {}
 

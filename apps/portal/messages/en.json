@@ -1,0 +1,743 @@
+{
+  "common": {
+    "loadError": "This page could not be loaded.",
+    "notFound": "We could not find this page, or you do not have access to it.",
+    "retry": "Try again"
+  },
+  "login": {
+    "heroTitle": "Set up your company in the free zone, online.",
+    "heroBody": "Apply, pay and receive your licence and company documents without visiting our office.",
+    "step1": "Create your account and answer a few questions",
+    "step2": "Pay by card or bank transfer",
+    "step3": "Download your licence and documents",
+    "title": "Customer portal",
+    "subtitle": "Sign in to apply for a company, follow your requests and download your documents.",
+    "signIn": "Sign in",
+    "register": "Create an account",
+    "secureNote": "You sign in on our secure sign-in page. We never see your password.",
+    "verifyHint": "Have a document with a QR code?",
+    "verifyLink": "Check that it is genuine",
+    "signedOut": "You are signed out.",
+    "errors": {
+      "no_email": {
+        "title": "No email address",
+        "body": "Your account has no email address. Add one on the sign-in page and try again."
+      },
+      "email_not_verified": {
+        "title": "Confirm your email address",
+        "body": "We sent you an email with a link. Open it, then sign in again."
+      },
+      "inactive": {
+        "title": "Account turned off",
+        "body": "Your account was turned off. Contact us if you think this is a mistake."
+      },
+      "account_mismatch": {
+        "title": "Account mismatch",
+        "body": "This email address belongs to another account. Contact us so we can sort it out."
+      },
+      "access_denied": {
+        "title": "Sign-in cancelled",
+        "body": "You cancelled signing in. Try again when you are ready."
+      },
+      "session_expired": {
+        "title": "Signed out",
+        "body": "You were signed out after a period without activity. Sign in again to continue."
+      },
+      "login_failed": {
+        "title": "Sign-in failed",
+        "body": "Something went wrong while signing you in. Try again."
+      }
+    }
+  },
+  "shell": {
+    "portal": "Customer portal",
+    "home": "Home",
+    "menu": "Main menu",
+    "language": "Change language",
+    "theme": "Switch light or dark",
+    "account": "Your account",
+    "profile": "Profile and preferences",
+    "signOut": "Sign out",
+    "loadError": "We could not load your account.",
+    "retry": "Try again",
+    "footer": "Free zone customer portal",
+    "nav": {
+      "dashboard": "Dashboard",
+      "apply": "New company",
+      "requests": "Requests",
+      "companies": "Companies",
+      "invoices": "Invoices",
+      "help": "Help"
+    }
+  },
+  "status": {
+    "request": {
+      "DRAFT": "Draft",
+      "SUBMITTED": "Submitted",
+      "IN_PROGRESS": "In progress",
+      "NEED_MORE_INFO": "Action needed",
+      "COMPLETED": "Completed",
+      "REJECTED": "Rejected",
+      "CANCELLED": "Cancelled"
+    },
+    "invoice": {
+      "UNPAID": "Unpaid",
+      "PENDING_REVIEW": "Being checked",
+      "PAID": "Paid",
+      "CANCELLED": "Cancelled"
+    },
+    "company": {
+      "IN_FORMATION": "Being formed",
+      "ACTIVE": "Active",
+      "REJECTED": "Rejected",
+      "SUSPENDED": "Suspended",
+      "EXPIRED": "Expired",
+      "CANCELLED": "Cancelled"
+    },
+    "application": {
+      "DRAFT": "Draft",
+      "AWAITING_PAYMENT": "Awaiting payment",
+      "SUBMITTED": "Submitted",
+      "CANCELLED": "Cancelled"
+    }
+  },
+  "roles": {
+    "SHAREHOLDER": "Shareholder",
+    "DIRECTOR": "Director",
+    "MANAGER": "Manager",
+    "SECRETARY": "Secretary",
+    "UBO": "Beneficial owner"
+  },
+  "companyRoles": {
+    "OWNER": "Owner",
+    "ADMIN": "Admin",
+    "MEMBER": "Member"
+  },
+  "files": {
+    "choose": "Choose file",
+    "replace": "Replace",
+    "remove": "Remove file",
+    "none": "No file chosen",
+    "uploading": "Uploading…",
+    "hint": "PDF, JPG, PNG or WebP, up to 10 MB",
+    "tooBig": "The file is larger than 10 MB",
+    "failed": "The upload failed. Try again."
+  },
+  "quote": {
+    "item": "Item",
+    "qty": "Qty",
+    "amount": "Amount",
+    "noVat": "no VAT",
+    "subtotal": "Subtotal",
+    "discount": "Discount ({code})",
+    "vat": "VAT {rate}%",
+    "total": "Total"
+  },
+  "dashboard": {
+    "hello": "Hello, {name}",
+    "subtitle": "Start a company, follow your requests and find your documents.",
+    "actionNeeded": "{count, plural, one {# request needs your attention} other {# requests need your attention}}",
+    "actionNeededBody": "We asked you for more information or a change.",
+    "review": "Review",
+    "unpaid": "Invoice {number} for {amount} is unpaid",
+    "unpaidBody": "Pay it to continue with your application.",
+    "pay": "Pay now",
+    "openRequests": "Open requests",
+    "actionCount": "Waiting for you",
+    "companies": "Companies",
+    "continue": "Continue where you left off",
+    "start": "Start a new company",
+    "recent": "Recent requests",
+    "viewAll": "View all",
+    "noRequests": "No requests yet",
+    "yourCompanies": "Your companies",
+    "noCompanies": "No companies yet",
+    "noCompaniesBody": "Companies appear here once you apply for one or someone gives you access.",
+    "noLicence": "Licence not issued yet",
+    "expires": "expires {date}"
+  },
+  "apply": {
+    "title": "New company",
+    "subtitle": "Apply online in 14 steps. Your answers are saved as you go, so you can stop and continue later.",
+    "inProgress": "Applications in progress",
+    "startNew": "Start a new application",
+    "submitted": "Submitted applications",
+    "untitled": "Company name not chosen yet",
+    "updated": "updated {when}",
+    "progress": "{done} of {total} steps",
+    "types": {
+      "start": "Start",
+      "closed": "Online company formation is not open yet. Please contact us.",
+      "STANDARD": {
+        "title": "New company",
+        "body": "Set up a new free zone company with a trade licence."
+      },
+      "FAWRI": {
+        "title": "Fast-track company",
+        "body": "Same as a new company, reviewed with priority for an extra fee."
+      },
+      "REDOMICILIATION": {
+        "title": "Move an existing company",
+        "body": "Move a company registered elsewhere into the free zone."
+      }
+    }
+  },
+  "wizard": {
+    "allApplications": "All applications",
+    "newCompany": "New company",
+    "steps": {
+      "package": {
+        "title": "Package",
+        "body": "Choose the licence package. It sets the price, the number of visas and how many activities are included."
+      },
+      "activities": {
+        "title": "Activities",
+        "body": "Choose what the company will do. The first one you mark is the main activity."
+      },
+      "company": {
+        "title": "Company",
+        "body": "Propose up to three names in order of preference, and set the company type and share capital."
+      },
+      "visas": {
+        "title": "Visas",
+        "body": "How many residence visas the company needs now."
+      },
+      "immigration": {
+        "title": "Immigration card",
+        "body": "The establishment card lets the company sponsor visas."
+      },
+      "office": {
+        "title": "Office",
+        "body": "Choose an office type and give the company’s contact details."
+      },
+      "shareholders": {
+        "title": "Shareholders",
+        "body": "Who owns the company, and what share each one holds."
+      },
+      "manager": {
+        "title": "Manager",
+        "body": "The person who runs the company day to day."
+      },
+      "directors": {
+        "title": "Directors",
+        "body": "The people on the board of the company."
+      },
+      "ubo": {
+        "title": "Beneficial owners",
+        "body": "The people who ultimately own or control the company."
+      },
+      "business": {
+        "title": "Nature of business",
+        "body": "Tell us about the business, its expected turnover and where the money comes from."
+      },
+      "addons": {
+        "title": "Add-ons",
+        "body": "Extra services you can add to your application."
+      },
+      "review": {
+        "title": "Review",
+        "body": "Check your answers and the fees before you pay."
+      },
+      "payment": {
+        "title": "Payment",
+        "body": "Pay by card, or by bank transfer with a proof of payment."
+      }
+    },
+    "back": "Back",
+    "next": "Next",
+    "saveNext": "Save and continue",
+    "saveExit": "Save and continue later",
+    "savedExit": "Saved. You can continue any time from your dashboard.",
+    "saveFailed": "Saving failed. Try again.",
+    "track": "Track it",
+    "toPayment": "Go to payment",
+    "submittedTitle": "Submitted as {number}",
+    "submittedBody": "We are working on your application. You can follow every step on the request page.",
+    "amendTitle": "We asked you to change something",
+    "amendBody": "Change the answers we asked about, then send the application again from the review step.",
+    "lockedTitle": "Waiting for payment",
+    "lockedBody": "Your answers are locked while the invoice is open. To change them, go to the payment step and choose to change your answers.",
+    "typeLine": {
+      "STANDARD": "New company application",
+      "FAWRI": "Fast-track company application",
+      "REDOMICILIATION": "Company move (re-domiciliation) application"
+    },
+    "package": {
+      "label": "Packages",
+      "visas": "{count, plural, =0 {No visas} one {# visa} other {# visas}}",
+      "activities": "{count, plural, one {# activity included} other {# activities included}}",
+      "duration": "{months, plural, one {# month} other {# months}} licence",
+      "licence": "{type} licence",
+      "changeWarning": "Changing the package asks the activities, visa and immigration card questions again."
+    },
+    "activities": {
+      "chosen": "{count, plural, =0 {No activities chosen} one {# activity chosen} other {# activities chosen}}",
+      "included": "{count} included in your package",
+      "extraFee": "each extra one {amount}",
+      "extraCount": "{count, plural, one {# activity is} other {# activities are}} beyond your package and charged extra.",
+      "makePrimary": "Make {name} the main activity",
+      "primary": "Main",
+      "remove": "Remove {name}",
+      "none": "Search below and add at least one activity.",
+      "approval": "needs approval from {authority}",
+      "search": "Search activities",
+      "searchPlaceholder": "Name or code",
+      "category": "Category",
+      "allCategories": "All categories",
+      "wrongType": "needs a {type} licence",
+      "add": "Add",
+      "added": "Added",
+      "noResults": "No activities match your search.",
+      "prev": "Previous",
+      "next": "Next"
+    },
+    "company": {
+      "namesHint": "Names must be in English. We check the first name first; if it cannot be used we try the next.",
+      "name": "Name choice {n}",
+      "nameRequired": "Required",
+      "nameOptional": "Optional",
+      "available": "Available",
+      "nameAr": "Arabic name",
+      "nameArHint": "Optional. We can translate the name for you.",
+      "legalForm": "Company type",
+      "choose": "Choose…",
+      "shareholdersRange": "{min} to {max} shareholders",
+      "shareholdersMin": "At least {min} shareholders",
+      "noCorporate": "only people can be shareholders",
+      "capital": "Share capital (AED)",
+      "count": "Number of shares",
+      "value": "Value of one share",
+      "valueUneven": "Must divide evenly"
+    },
+    "visas": {
+      "quota": "{count, plural, one {Your package includes up to # visa.} other {Your package includes up to # visas.}}",
+      "noQuota": "Your package does not include visas.",
+      "label": "Visas needed",
+      "hint": "You can apply for the visas themselves after the company is formed."
+    },
+    "immigration": {
+      "label": "Establishment card",
+      "needed": "{count, plural, one {Needed for the visa you asked for.} other {Needed for the # visas you asked for.}}",
+      "optional": "Optional when you do not need visas now."
+    },
+    "office": {
+      "type": "Office type",
+      "chooseType": "Choose an office type",
+      "types": {
+        "FLEXI_DESK": {
+          "title": "Flexi desk",
+          "body": "A shared desk in our business centre."
+        },
+        "SHARED_OFFICE": {
+          "title": "Shared office",
+          "body": "A fixed place in a shared office."
+        },
+        "PRIVATE_OFFICE": {
+          "title": "Private office",
+          "body": "A private office for your team."
+        }
+      },
+      "email": "Company email",
+      "phone": "Company phone",
+      "address": "Mailing address",
+      "addressHint": "Optional. Where we can send post for the company."
+    },
+    "people": {
+      "intro": {
+        "shareholders": "Add each shareholder and their share. Shares must add up to 100%. Shareholders can be people or companies.",
+        "manager": "Choose one person as the manager. It can be a shareholder or someone else.",
+        "directors": "Tick everyone who sits on the board. You need at least one director.",
+        "ubo": "Tick every person who owns 25% or more, directly or through a company. For each corporate shareholder, declare the person behind it."
+      },
+      "choose": "Choose {name}",
+      "unnamed": "Name missing",
+      "share": "Share",
+      "through": "Owns through",
+      "direct": "Owns directly",
+      "via": "Through {name}",
+      "edit": "Edit {name}",
+      "remove": "Remove {name}",
+      "empty": "No one added yet.",
+      "total": "Total shares: {total}%",
+      "add": {
+        "shareholders": "Add a person",
+        "manager": "Add a manager",
+        "directors": "Add a director",
+        "ubo": "Add a beneficial owner"
+      },
+      "addCorporate": "Add a company"
+    },
+    "person": {
+      "individualTitle": "Person",
+      "individualBody": "Details as they appear in the passport.",
+      "corporateTitle": "Company shareholder",
+      "corporateBody": "Details as they appear on the certificate of incorporation.",
+      "corporateName": "Company name",
+      "registrationNumber": "Registration number",
+      "incorporation": "Country of incorporation",
+      "firstName": "First name",
+      "lastName": "Last name",
+      "nationality": "Nationality",
+      "dateOfBirth": "Date of birth",
+      "passportNumber": "Passport number",
+      "passportExpiry": "Passport expiry date",
+      "email": "Email",
+      "phone": "Phone",
+      "optional": "Optional",
+      "choose": "Choose…",
+      "passportFile": "Passport copy",
+      "photoFile": "Photo (optional)",
+      "coiFile": "Certificate of incorporation",
+      "cancel": "Cancel",
+      "save": "Save",
+      "errors": {
+        "nationality": "Choose the nationality",
+        "incorporation": "Choose the country of incorporation",
+        "email": "Enter an email address",
+        "firstName": "Enter the first name",
+        "lastName": "Enter the last name",
+        "dateOfBirth": "Enter the date of birth",
+        "passportNumber": "Enter the passport number",
+        "passportExpiry": "Enter the passport expiry date",
+        "passportFile": "Upload the passport copy",
+        "corporateName": "Enter the company name",
+        "registrationNumber": "Enter the registration number",
+        "coiFile": "Upload the certificate of incorporation"
+      }
+    },
+    "business": {
+      "description": "What will the company do?",
+      "descriptionHint": "{count} characters (at least 30)",
+      "turnover": "Expected yearly turnover",
+      "funds": "Source of funds",
+      "choose": "Choose…",
+      "chooseOne": "Choose one",
+      "turnovers": {
+        "UP_TO_500K": "Up to AED 500,000",
+        "500K_2M": "AED 500,000 to 2 million",
+        "2M_10M": "AED 2 to 10 million",
+        "OVER_10M": "Over AED 10 million"
+      },
+      "fundsList": {
+        "PERSONAL_SAVINGS": "Personal savings",
+        "BUSINESS_INCOME": "Income from another business",
+        "INVESTORS": "Investors",
+        "LOAN": "Loan",
+        "INHERITANCE": "Inheritance",
+        "OTHER": "Other"
+      },
+      "countries": "Countries you will do business with",
+      "countriesHint": "Choose at least one.",
+      "addCountry": "Add a country…",
+      "removeCountry": "Remove country",
+      "website": "Website",
+      "optional": "Optional"
+    },
+    "addons": {
+      "none": "No add-ons are offered at the moment.",
+      "next": "Save and review"
+    },
+    "review": {
+      "edit": "Edit",
+      "package": "Package",
+      "type": "Application",
+      "primary": "main",
+      "names": "Names",
+      "nameAr": "Arabic name",
+      "legalForm": "Company type",
+      "capital": "Share capital",
+      "shares": "{count, plural, one {# share} other {# shares}}",
+      "visas": "Visas",
+      "card": "Establishment card",
+      "yes": "Yes",
+      "no": "No",
+      "officeType": "Office",
+      "contact": "Contact",
+      "people": "People",
+      "noAddons": "None",
+      "fees": "Fees",
+      "promo": "Promo code",
+      "promoHint": "Optional",
+      "declaration": "I confirm the information I gave is true and complete, and I accept the free zone’s terms and conditions.",
+      "checkout": "Confirm and go to payment",
+      "resubmit": "Send the changes",
+      "resubmitted": "Your changes were sent."
+    },
+    "payment": {
+      "notYet": "Review your answers first",
+      "notYetBody": "Confirm your answers on the review step to get your invoice.",
+      "toReview": "Go to review",
+      "invoice": "Invoice",
+      "downloadInvoice": "Invoice PDF",
+      "downloadReceipt": "Receipt PDF",
+      "transferRejected": "We could not find your bank transfer",
+      "checking": "We are checking your bank transfer",
+      "checkingBody": "Our finance team checks transfers within one working day. Your application is already with us.",
+      "paid": "Paid. Thank you.",
+      "paidBody": "Your application is with our team. We will email you at every step.",
+      "track": "Track your request",
+      "change": "Change my answers",
+      "cancel": "Cancel application",
+      "cancelled": "Application cancelled",
+      "cancelTitle": "Cancel this application?",
+      "cancelBody": "The invoice is cancelled and you cannot continue this application. You can start a new one any time.",
+      "cancelConfirm": "Cancel application",
+      "keep": "Keep it"
+    },
+    "stepList": "Steps"
+  },
+  "pay": {
+    "method": "Payment method",
+    "methods": {
+      "CARD": {
+        "title": "Card",
+        "body": "Pay now on the secure payment page."
+      },
+      "BANK_TRANSFER": {
+        "title": "Bank transfer",
+        "body": "Transfer the amount and upload the proof."
+      }
+    },
+    "bank": {
+      "name": "Bank",
+      "accountName": "Account name",
+      "iban": "IBAN",
+      "swift": "SWIFT",
+      "amount": "Amount",
+      "reference": "Payment reference",
+      "missing": "Bank details are not set up yet. Please pay by card or contact us."
+    },
+    "proof": "Proof of payment",
+    "transferRef": "Bank transfer reference",
+    "optional": "Optional",
+    "payCard": "Pay {amount}",
+    "sendProof": "Send the proof",
+    "proofSent": "Thank you. We will check your transfer.",
+    "failed": "The payment could not be started. Try again."
+  },
+  "payReturn": {
+    "missing": "This payment link is not complete.",
+    "success": "Payment received",
+    "successBody": "We received {amount} for invoice {number}. A receipt is on its way to your email.",
+    "pending": "Waiting for the payment result",
+    "pendingBody": "This usually takes a few seconds.",
+    "failed": "The payment did not go through",
+    "failedBody": "No money was taken. You can try again or pay by bank transfer.",
+    "track": "Track your request",
+    "continue": "Continue",
+    "tryAgain": "Try again",
+    "dashboard": "Dashboard"
+  },
+  "requests": {
+    "title": "Requests",
+    "subtitle": "Everything you and your companies asked us for.",
+    "search": "Search by number, service or company",
+    "state": "Open or closed",
+    "allStates": "Open and closed",
+    "open": "Open",
+    "closed": "Closed",
+    "status": "Status",
+    "allStatuses": "All statuses",
+    "company": "Company",
+    "allCompanies": "All companies",
+    "number": "Number",
+    "service": "Service",
+    "submitted": "Submitted",
+    "updated": "Last change",
+    "empty": "No requests found",
+    "emptyBody": "Try other filters, or start a new company.",
+    "prev": "Previous",
+    "next": "Next"
+  },
+  "request": {
+    "back": "All requests",
+    "submittedOn": "submitted {date}",
+    "actionNeeded": "We need something from you",
+    "actionNeededBody": "Make the change we asked for and send the application again.",
+    "payAgain": "We could not confirm your payment",
+    "payAgainBody": "Pay the invoice again below, by card or with a new transfer proof.",
+    "amend": "Make the change",
+    "payTitle": "Pay invoice {number} · {amount}",
+    "documents": "Your documents",
+    "verifyCode": "Verification code {code}",
+    "download": "Download",
+    "documentsLater": "Your documents will appear here when the request is completed.",
+    "history": "History",
+    "company": "Company",
+    "licence": "Licence {number}",
+    "openCompany": "Open the company",
+    "payments": "Invoices",
+    "invoicePdf": "Invoice",
+    "receiptPdf": "Receipt",
+    "viewApplication": "View the application"
+  },
+  "companies": {
+    "title": "Companies",
+    "subtitle": "Companies you own or can act for.",
+    "noLicence": "Licence not issued yet",
+    "issued": "Issued {date}",
+    "expires": "Expires {date}",
+    "yourRole": "Your role: {role}",
+    "empty": "No companies yet",
+    "emptyBody": "Apply for a company, or ask the owner of an existing one to give you access.",
+    "start": "Start a company"
+  },
+  "company": {
+    "back": "All companies",
+    "licence": "Licence {number}",
+    "inFormation": "Being formed",
+    "requests": "Requests",
+    "tabs": {
+      "overview": "Overview",
+      "people": "People",
+      "documents": "Documents",
+      "users": "Portal users"
+    },
+    "licenceTitle": "Licence",
+    "licenceNumber": "Licence number",
+    "licenceType": "Licence type",
+    "issueDate": "Issue date",
+    "expiryDate": "Expiry date",
+    "legalForm": "Company type",
+    "package": "Package",
+    "detailsTitle": "Company details",
+    "nameAr": "Arabic name",
+    "capital": "Share capital",
+    "shares": "{count, plural, one {# share} other {# shares}}",
+    "visas": "Visa quota",
+    "card": "Establishment card",
+    "yes": "Yes",
+    "no": "No",
+    "office": "Office",
+    "contact": "Contact",
+    "activities": "Activities",
+    "primary": "Main",
+    "owns": "owns {percent}%",
+    "download": "Download",
+    "noDocuments": "Documents appear here once a request for this company is completed.",
+    "users": {
+      "title": "Portal users",
+      "subtitle": "People who can see this company and act for it on the portal.",
+      "invite": "Give access",
+      "you": "you",
+      "pending": "Has not created an account yet",
+      "since": "since {date}",
+      "invitedBadge": "Invited",
+      "remove": "Remove access",
+      "removed": "Access removed",
+      "removeTitle": "Remove access?",
+      "removeBody": "{name} will no longer see this company on the portal.",
+      "inviteTitle": "Give someone access",
+      "inviteBody": "We email them a link to sign in or create an account to see {company}.",
+      "email": "Email address",
+      "role": "Role",
+      "roleHint": {
+        "MEMBER": "Can see the company, its requests and documents.",
+        "ADMIN": "Can also give and remove access for members.",
+        "OWNER": "Full access, including other owners."
+      },
+      "invited": "Access given to {email}",
+      "cancel": "Cancel",
+      "send": "Give access"
+    }
+  },
+  "invoices": {
+    "title": "Invoices",
+    "subtitle": "Your invoices and receipts.",
+    "number": "Number",
+    "for": "For",
+    "issued": "Issued",
+    "total": "Total",
+    "status": "Status",
+    "files": "Files",
+    "pay": "Pay",
+    "invoicePdf": "Invoice",
+    "receiptPdf": "Receipt",
+    "empty": "No invoices yet",
+    "purpose": {
+      "FORMATION": "Company formation",
+      "SERVICE": "Service",
+      "OTHER": "Other"
+    }
+  },
+  "profile": {
+    "title": "Profile and preferences",
+    "subtitle": "Customer since {date}",
+    "details": "Your details",
+    "firstName": "First name",
+    "lastName": "Last name",
+    "email": "Email",
+    "emailHint": "This is the address you sign in with.",
+    "phone": "Mobile number",
+    "security": "Password and security",
+    "save": "Save",
+    "saved": "Saved",
+    "preferences": "How we contact you",
+    "prefs": {
+      "email": {
+        "title": "Email",
+        "body": "Updates on your requests and invoices."
+      },
+      "sms": {
+        "title": "SMS",
+        "body": "Short updates on your requests."
+      },
+      "whatsapp": {
+        "title": "WhatsApp",
+        "body": "Updates on your requests on WhatsApp."
+      },
+      "marketing": {
+        "title": "News and offers",
+        "body": "Occasional news about the free zone."
+      }
+    }
+  },
+  "help": {
+    "title": "Help and support",
+    "subtitle": "Answers to common questions, guides and how to reach us.",
+    "faqs": "Frequently asked questions",
+    "noFaqs": "No questions published yet.",
+    "tutorials": "Guides and videos",
+    "open": "Open",
+    "contacts": "Contacts",
+    "bank": "Our bank details",
+    "bankName": "Bank",
+    "accountName": "Account name",
+    "trn": "Tax registration number (TRN)",
+    "enquiry": {
+      "title": "Send us a question",
+      "subtitle": "We reply by email.",
+      "topic": "Topic",
+      "choose": "Choose…",
+      "subject": "Subject",
+      "message": "Message",
+      "messageHint": "At least 10 characters",
+      "send": "Send",
+      "sent": "Sent. We will reply by email."
+    }
+  },
+  "verify": {
+    "title": "Check a document",
+    "entryBody": "Enter the verification code printed under the QR code on the document.",
+    "code": "Verification code",
+    "check": "Check",
+    "notFound": "No document has this code",
+    "notFoundBody": "We have no document with code {code}. Check the code and try again. A document without a matching code may not be genuine.",
+    "valid": "This document is genuine and valid",
+    "validBody": "It was issued by {issuer}.",
+    "invalid": "This document is no longer valid",
+    "invalidBody": "It was issued by us but is no longer valid.",
+    "revokedBody": "It was withdrawn on {date}.",
+    "document": "Document",
+    "issuedOn": "Issued",
+    "issuer": "Issued by",
+    "reference": "Reference",
+    "company": "Company",
+    "licence": "Licence number",
+    "companyStatus": "Company status",
+    "expiry": "Licence expiry",
+    "fingerprint": "File fingerprint (SHA-256)",
+    "fingerprintHint": "The fingerprint identifies the original file. A changed file has a different fingerprint.",
+    "another": "Check another document"
+  }
+}

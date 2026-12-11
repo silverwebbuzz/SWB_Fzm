@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Injectable, Module, NotFoundException, Patch } from '@nestjs/common';
 import { Prisma, type Tenant } from '@prisma/client';
 import { Transform } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsEmail, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsEmail, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUrl, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
 import type { NextFunction, Request, Response } from 'express';
 import { AuditService } from '../audit/audit.service';
 import { Public, RequirePermissions } from '../common/decorators';
@@ -29,6 +29,19 @@ export interface TenantBranding {
 
 const BRANDING_KEYS = ['mailFromName', 'mailReplyTo', 'documentHeader', 'documentFooter'] as const;
 
+/** Billing details (Settings → Billing): VAT, tax registration and the bank account customers transfer to. */
+export interface TenantBilling {
+  vatRate: number;
+  trn?: string;
+  bankName?: string;
+  bankAccountName?: string;
+  bankIban?: string;
+  bankSwift?: string;
+  portalUrl?: string;
+}
+const BILLING_TEXT_KEYS = ['trn', 'bankName', 'bankAccountName', 'bankIban', 'bankSwift', 'portalUrl'] as const;
+export const DEFAULT_VAT_RATE = 5;
+
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -43,6 +56,13 @@ export class UpdateTenantDto {
   @IsOptional() @Transform(trim) @ValidateIf((_, v) => v !== '') @IsEmail() mailReplyTo?: string;
   @IsOptional() @IsString() @Length(0, 5000) documentHeader?: string;
   @IsOptional() @IsString() @Length(0, 5000) documentFooter?: string;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(50) vatRate?: number;
+  @IsOptional() @Transform(trim) @IsString() @Matches(/^(\d{15})?$/, { message: 'A TRN has 15 digits' }) trn?: string;
+  @IsOptional() @Transform(trim) @IsString() @Length(0, 120) bankName?: string;
+  @IsOptional() @Transform(trim) @IsString() @Length(0, 120) bankAccountName?: string;
+  @IsOptional() @Transform(trim) @IsString() @Matches(/^(AE\d{21})?$/, { message: 'A UAE IBAN is AE followed by 21 digits' }) bankIban?: string;
+  @IsOptional() @Transform(trim) @IsString() @Matches(/^([A-Z0-9]{8}|[A-Z0-9]{11})?$/, { message: 'A SWIFT code has 8 or 11 letters or digits' }) bankSwift?: string;
+  @IsOptional() @Transform(trim) @ValidateIf((_, v) => v !== '') @IsUrl({ require_tld: false, require_protocol: true }) portalUrl?: string;
 }
 
 const CACHE_MS = 30_000;
@@ -70,7 +90,8 @@ export class TenantsService {
 
   /**
    * Express middleware: puts the request's tenant in the request context. When the host is one of the
-   * tenant's own domains, that host is also the origin for sign-in redirects; otherwise ADMIN_URL is.
+   * tenant's own domains, that host is also the origin for sign-in redirects; otherwise callers fall back
+   * to ADMIN_URL or PORTAL_URL.
    */
   middleware() {
     return (req: Request, _res: Response, next: NextFunction) => {
@@ -80,7 +101,7 @@ export class TenantsService {
           const ctx = currentContext();
           if (ctx && t) {
             ctx.tenantId = t.id;
-            ctx.origin = t.domains.includes(hostname) ? `${req.protocol}://${req.host}` : config.ADMIN_URL;
+            if (t.domains.includes(hostname)) ctx.origin = `${req.protocol}://${req.host}`;
           }
           next();
         })
@@ -94,6 +115,12 @@ export class TenantsService {
     return !host || host === 'localhost' || host === '127.0.0.1' ? config.ADMIN_URL : `https://${host}`;
   }
 
+  /** Customer portal origin for links in emails, documents and QR codes (Settings → portal URL, else PORTAL_URL). */
+  static portalUrlOf(t: Pick<Tenant, 'settings'>): string {
+    const s = (t.settings as { portalUrl?: string } | null) ?? {};
+    return (s.portalUrl || config.PORTAL_URL).replace(/\/$/, '');
+  }
+
   settingsOf(t: Pick<Tenant, 'settings'>): TenantSettings {
     const s = (t.settings as Partial<TenantSettings> | null) ?? {};
     return { timezone: s.timezone ?? DEFAULT_CALENDAR.timezone, workdays: s.workdays ?? DEFAULT_CALENDAR.workdays, dayStart: s.dayStart ?? DEFAULT_CALENDAR.dayStart, dayEnd: s.dayEnd ?? DEFAULT_CALENDAR.dayEnd };
@@ -102,6 +129,19 @@ export class TenantsService {
   brandingOf(t: Pick<Tenant, 'settings'>): TenantBranding {
     const s = (t.settings as Record<string, unknown> | null) ?? {};
     return Object.fromEntries(BRANDING_KEYS.filter((k) => typeof s[k] === 'string' && s[k]).map((k) => [k, s[k]])) as TenantBranding;
+  }
+
+  billingOf(t: Pick<Tenant, 'settings'>): TenantBilling {
+    const s = (t.settings as Record<string, unknown> | null) ?? {};
+    const out: TenantBilling = { vatRate: typeof s.vatRate === 'number' ? s.vatRate : DEFAULT_VAT_RATE };
+    for (const k of BILLING_TEXT_KEYS) if (typeof s[k] === 'string' && s[k]) out[k] = s[k] as string;
+    return out;
+  }
+
+  /** Billing settings of the tenant in context. */
+  async billing(): Promise<TenantBilling> {
+    const t = await this.platform.tenant.findUniqueOrThrow({ where: { id: requireTenantId() } });
+    return this.billingOf(t);
   }
 
   /** Branding of the tenant in context (email sender, document header and footer). */
@@ -113,7 +153,7 @@ export class TenantsService {
   async current() {
     const t = await this.platform.tenant.findUnique({ where: { id: requireTenantId() } });
     if (!t) throw new NotFoundException('Tenant not found');
-    return { id: t.id, code: t.code, name: t.name, nameAr: t.nameAr, domains: t.domains, ...this.settingsOf(t), ...this.brandingOf(t) };
+    return { id: t.id, code: t.code, name: t.name, nameAr: t.nameAr, domains: t.domains, ...this.settingsOf(t), ...this.brandingOf(t), ...this.billingOf(t) };
   }
 
   async update(dto: UpdateTenantDto) {
@@ -123,6 +163,12 @@ export class TenantsService {
     const settings: Record<string, unknown> = { ...((raw.settings as Record<string, unknown> | null) ?? {}), ...this.settingsOf(raw), ...pick(dto, ['timezone', 'workdays', 'dayStart', 'dayEnd']) };
     for (const junk of ['id', 'code', 'name', 'nameAr', 'domains']) delete settings[junk];
     for (const k of BRANDING_KEYS) {
+      if (dto[k] === undefined) continue;
+      if (dto[k]) settings[k] = dto[k];
+      else delete settings[k];
+    }
+    if (dto.vatRate !== undefined) settings.vatRate = dto.vatRate;
+    for (const k of BILLING_TEXT_KEYS) {
       if (dto[k] === undefined) continue;
       if (dto[k]) settings[k] = dto[k];
       else delete settings[k];

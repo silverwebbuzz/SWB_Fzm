@@ -50,7 +50,7 @@ export class NotificationsService {
       const s = (t?.settings ?? {}) as { mailFromName?: string; mailReplyTo?: string };
       const address = /<([^>]+)>/.exec(config.MAIL_FROM)?.[1] ?? config.MAIL_FROM;
       if (s.mailFromName) job = { ...job, from: `"${s.mailFromName}" <${address}>` };
-      if (s.mailReplyTo) job = { ...job, replyTo: s.mailReplyTo };
+      if (s.mailReplyTo && !job.replyTo) job = { ...job, replyTo: s.mailReplyTo };
     }
     await this.mailQueue.add('send', job, { attempts: 5, backoff: { type: 'exponential', delay: 5000 }, removeOnComplete: 500, removeOnFail: 1000 });
   }

@@ -8,9 +8,10 @@ import { requireTenantId } from '../common/request-context';
 import { acceptsMime, allFields, ChecklistItem, checklistKey, FileAccept, FormSchema, validateSubmission, withChecklist } from '../forms/schema';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService, TenantTx } from '../prisma/prisma.service';
-import { ProcessDefinition, Stage, StageAction } from '../processes/definition';
+import { ProcessDefinition, Stage, StageAction, TaskTemplate } from '../processes/definition';
 import { addWorkingHours, localDate, workingMinutesBetween } from '../tenants/calendar';
 import { TenantsService } from '../tenants/tenants';
+import { WorkflowHooks } from './hooks';
 
 export const WORKFLOW_QUEUE = 'workflow';
 
@@ -23,23 +24,51 @@ export type WorkflowJob =
 type Tx = TenantTx;
 export type Actor = { id: string; name: string } | null;
 
+/** Who starts or answers a request: staff (test runs, on a customer's behalf) or a customer on the portal. */
+export interface Requester {
+  kind: 'STAFF' | 'CUSTOMER';
+  id: string;
+  name: string;
+  email?: string;
+  /** Staff who manage services may test-run inactive services. */
+  canUseInactive?: boolean;
+}
+
+/** Module-managed request data (FORMATION ...): validated by its module, not by a form. */
+export interface PreparedRequest {
+  serviceId: string;
+  source: string;
+  data: Record<string, unknown>;
+  applicantName: string;
+  applicantEmail?: string | null;
+  customerId?: string | null;
+  companyId?: string | null;
+}
+
+export const actorName = (u: AuthUser) => `${u.firstName} ${u.lastName}`;
+export const staffRequester = (u: AuthUser): Requester => ({ kind: 'STAFF', id: u.id, name: actorName(u), email: u.email, canUseInactive: u.permissions.includes('services.manage') });
+
 /** Work to do once the transaction that moved a request has committed. */
 interface AfterCommit {
   assign: string[];
   jobs: WorkflowJob[];
   notify: { userId: string; title: string; body: string; link: string }[];
+  callbacks: (() => Promise<void>)[];
 }
+const newAfter = (): AfterCommit => ({ assign: [], jobs: [], notify: [], callbacks: [] });
 
 const OPENISH = ['OPEN', 'ON_HOLD'] as const;
-const actorName = (u: AuthUser) => `${u.firstName} ${u.lastName}`;
+const SYSTEM: Actor = null;
 
 export function stageOf(def: ProcessDefinition, key: string | null | undefined): Stage | undefined {
   return def.stages.find((s) => s.key === key);
 }
 
+type LoadedRequest = Request & { processVersion: { definition: Prisma.JsonValue } };
+
 /**
  * The process engine (M03). Moves requests through the stages of their pinned process version,
- * creates and assigns tasks, keeps SLA timers and writes the request activity log.
+ * creates and assigns tasks, keeps SLA timers, runs system steps (hooks) and writes the request activity log.
  */
 @Injectable()
 export class WorkflowEngine {
@@ -50,6 +79,7 @@ export class WorkflowEngine {
     private readonly tenants: TenantsService,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
+    private readonly hooks: WorkflowHooks,
     @InjectQueue(WORKFLOW_QUEUE) private readonly queue: Queue<WorkflowJob>,
   ) {}
 
@@ -87,7 +117,7 @@ export class WorkflowEngine {
   }
 
   /** Validates values against the form and checks that referenced master items and files exist. */
-  private async validateData(schema: FormSchema, data: Record<string, unknown>, draft: boolean, userId?: string, requestId?: string) {
+  private async validateData(schema: FormSchema, data: Record<string, unknown>, draft: boolean, by?: Requester, requestId?: string) {
     const { value, errors } = validateSubmission(schema, data, { draft, today: await this.today() });
     for (const f of allFields(schema)) {
       const v = value[f.key];
@@ -99,8 +129,9 @@ export class WorkflowEngine {
       }
       if (f.type === 'file') {
         const file = await this.prisma.fileObject.findUnique({ where: { id: v as string } });
-        const mine = file && (file.requestId === requestId || (!file.requestId && file.uploadedById === userId));
-        if (!mine) errors[f.key] = 'Upload the file again';
+        const uploadedByThem = !!file && !file.requestId && !!by && (by.kind === 'STAFF' ? file.uploadedById === by.id : file.customerId === by.id);
+        const mine = !!file && ((!!requestId && file.requestId === requestId) || uploadedByThem);
+        if (!file || !mine) errors[f.key] = 'Upload the file again';
         else if (!acceptsMime(f.accept, file.mimeType)) errors[f.key] = f.accept === 'PDF' ? 'Upload a PDF' : f.accept === 'IMAGE' ? 'Upload a JPG, PNG or WebP image' : 'Upload a PDF or an image';
       }
     }
@@ -143,12 +174,17 @@ export class WorkflowEngine {
     for (const id of a.assign) await this.autoAssign(id).catch((e) => this.log.error(`Auto-assign failed for task ${id}: ${(e as Error).message}`));
     for (const job of a.jobs) await this.queue.add(job.kind, job, { attempts: 4, backoff: { type: 'exponential', delay: 10_000 }, removeOnComplete: 500, removeOnFail: 1000 });
     for (const n of a.notify) await this.notifications.notify(n.userId, { type: 'task', title: n.title, body: n.body, link: n.link }).catch(() => undefined);
+    for (const fn of a.callbacks) await fn().catch((e) => this.log.error(`After-commit step failed: ${(e as Error).message}`));
+  }
+
+  private hookContext(tx: Tx, req: Request, actor: Actor, stageKey: string, a: AfterCommit, extra: { action?: string; comment?: string } = {}) {
+    return { tx, request: req, actor, stageKey, ...extra, defer: (fn: () => Promise<void>) => void a.callbacks.push(fn) };
   }
 
   // ------------------------------------------------------------ stages
 
-  /** Moves a request into a stage: closes it at an END stage, otherwise opens the stage's tasks. */
-  private async enterStage(tx: Tx, req: Request & { processVersion: { definition: Prisma.JsonValue } }, stageKey: string, actor: Actor, a: AfterCommit) {
+  /** Moves a request into a stage: closes it at an END stage, otherwise opens the stage's tasks. Runs the stage's system steps first. */
+  private async enterStage(tx: Tx, req: LoadedRequest, stageKey: string, actor: Actor, a: AfterCommit) {
     const def = this.def(req);
     const stage = stageOf(def, stageKey);
     if (!stage) throw new BadRequestException(`The process has no stage "${stageKey}"`);
@@ -159,11 +195,14 @@ export class WorkflowEngine {
       await tx.task.updateMany({ where: { requestId: req.id, status: { in: [...OPENISH] } }, data: { status: 'CANCELLED', completedAt: new Date() } });
       await tx.request.update({ where: { id: req.id }, data: { stageKey, status, closedAt: new Date(), returnedFields: [] } });
       await this.event(tx, req.id, { type: 'closed', summary: `${stage.name} — request ${status.toLowerCase()}`, actor, public: true, data: { stage: stageKey, status } });
+      await this.hooks.run(stage.hooks, this.hookContext(tx, req, actor, stageKey, a));
     } else {
       await tx.request.update({ where: { id: req.id }, data: { stageKey, status: 'IN_PROGRESS' } });
       await this.event(tx, req.id, { type: 'stage_entered', summary: `Moved to ${stage.name}`, actor, public: true, data: { stage: stageKey, customerLabel: stage.customerLabel ?? stage.name } });
+      await this.hooks.run(stage.hooks, this.hookContext(tx, req, actor, stageKey, a));
       const cal = await this.tenants.calendar();
       const queues = await tx.queue.findMany({ where: { code: { in: stage.tasks.map((t) => t.queue) } } });
+      const created: { task: Task; tpl: TaskTemplate }[] = [];
       for (const t of stage.tasks) {
         const queue = queues.find((q) => q.code === t.queue);
         const task = await tx.task.create({
@@ -174,18 +213,75 @@ export class WorkflowEngine {
           },
         });
         await this.event(tx, req.id, { type: 'task_created', summary: `Task "${t.name}" opened${queue ? ` in ${queue.name}` : ''}`, actor: null, data: { taskId: task.id } });
+        created.push({ task, tpl: t });
         if (task.autoAssign) a.assign.push(task.id);
       }
+      this.queueStageJobs(req.id, stage, a);
+      for (const c of created) await this.autoComplete(tx, req, stage, c.task.id, c.tpl, a);
+      return;
     }
-    for (const code of stage.documents ?? []) a.jobs.push({ kind: 'document', tenantId, requestId: req.id, templateCode: code, stageKey });
-    for (const code of stage.emails ?? []) a.jobs.push({ kind: 'email', tenantId, requestId: req.id, templateCode: code, stageKey });
-    for (const code of stage.whatsapp ?? []) a.jobs.push({ kind: 'whatsapp', tenantId, requestId: req.id, templateCode: code, stageKey });
+    this.queueStageJobs(req.id, stage, a);
+  }
+
+  private queueStageJobs(requestId: string, stage: Stage, a: AfterCommit) {
+    const tenantId = requireTenantId();
+    for (const code of stage.documents ?? []) a.jobs.push({ kind: 'document', tenantId, requestId, templateCode: code, stageKey: stage.key });
+    for (const code of stage.emails ?? []) a.jobs.push({ kind: 'email', tenantId, requestId, templateCode: code, stageKey: stage.key });
+    for (const code of stage.whatsapp ?? []) a.jobs.push({ kind: 'whatsapp', tenantId, requestId, templateCode: code, stageKey: stage.key });
+  }
+
+  /** Completes a just-opened task when one of its actions has a system step that says it is already done (e.g. invoice paid). */
+  private async autoComplete(tx: Tx, req: LoadedRequest, stage: Stage, taskId: string, tpl: TaskTemplate, a: AfterCommit): Promise<boolean> {
+    for (const action of tpl.actions) {
+      if (action.returnToApplicant) continue;
+      for (const key of action.hooks ?? []) {
+        const hook = this.hooks.get(key);
+        if (!hook?.ready) continue;
+        const task = await tx.task.findUnique({ where: { id: taskId } });
+        if (!task || task.status !== 'OPEN') return false;
+        if (!(await hook.ready(tx, req))) continue;
+        await this.applyAction(tx, req, task, stage, action, SYSTEM, `Completed automatically: ${hook.label}`, a);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Runs the effects of a task action: system steps, email, return to applicant, or completion and stage moves. */
+  private async applyAction(tx: Tx, req: LoadedRequest, task: Task, stage: Stage, action: StageAction, actor: Actor, comment: string | undefined, a: AfterCommit): Promise<boolean> {
+    await this.hooks.run(action.hooks, this.hookContext(tx, req, actor, task.stageKey, a, { action: action.key, comment }));
+    if (action.email) a.jobs.push({ kind: 'email', tenantId: requireTenantId(), requestId: req.id, templateCode: action.email, stageKey: task.stageKey, comment });
+    return this.finish(tx, req, task, stage, action, actor, comment, a);
+  }
+
+  private async finish(tx: Tx, req: LoadedRequest, task: Task, stage: Stage, action: StageAction, actor: Actor, comment: string | undefined, a: AfterCommit, returned: string[] = []): Promise<boolean> {
+    if (action.returnToApplicant) {
+      await tx.task.update({ where: { id: task.id }, data: { status: 'ON_HOLD', heldAt: new Date(), outcome: action.key, comment } });
+      await tx.request.update({ where: { id: req.id }, data: { status: 'NEED_MORE_INFO', returnedFields: returned } });
+      await this.event(tx, req.id, { type: 'returned', summary: `More information requested${comment ? `: ${comment}` : ''}`, actor, public: true, data: { taskId: task.id, fields: returned, comment } });
+      return false;
+    }
+    await tx.task.update({ where: { id: task.id }, data: { status: 'COMPLETED', outcome: action.key, comment, completedById: actor?.id ?? null, completedAt: new Date(), assigneeId: task.assigneeId ?? actor?.id ?? null } });
+    await this.event(tx, req.id, { type: 'task_completed', summary: `"${task.name}": ${action.label}${comment ? ` — ${comment}` : ''}`, actor, data: { taskId: task.id, action: action.key, comment } });
+
+    if (action.to) {
+      await tx.task.updateMany({ where: { requestId: req.id, status: { in: [...OPENISH] } }, data: { status: 'CANCELLED', completedAt: new Date() } });
+      await this.enterStage(tx, req, action.to, actor, a);
+      return true;
+    }
+    const remaining = await tx.task.count({ where: { requestId: req.id, stageKey: task.stageKey, status: { in: [...OPENISH] } } });
+    if (remaining === 0) {
+      if (!stage.next) throw new BadRequestException('The process does not say where to go after this stage');
+      await this.enterStage(tx, req, stage.next, actor, a);
+      return true;
+    }
+    return false;
   }
 
   // ------------------------------------------------------------ requests
 
   /** Starts a draft request on the latest published form and process of an active service. */
-  async createDraft(input: { serviceId: string; applicantName: string; applicantEmail?: string }, user: AuthUser) {
+  async createDraft(input: { serviceId: string; applicantName: string; applicantEmail?: string; companyId?: string | null }, by: Requester) {
     const service = await this.prisma.service.findUnique({ where: { id: input.serviceId } });
     if (!service) throw new NotFoundException('Service not found');
     if (!service.processId) throw new BadRequestException('This service has no process');
@@ -195,7 +291,7 @@ export class WorkflowEngine {
     ]);
     if (!pv) throw new BadRequestException('Publish the service’s process first');
     if (service.formId && !fv) throw new BadRequestException('Publish the service’s form first');
-    if (!service.active && !user.permissions.includes('services.manage')) throw new BadRequestException('This service is not active');
+    if (!service.active && !by.canUseInactive) throw new BadRequestException('This service is not active');
     const checklist = await this.checklist(service.documentGroupId);
 
     const req = await this.prisma.$transaction(async (tx) => {
@@ -203,36 +299,77 @@ export class WorkflowEngine {
       const created = await tx.request.create({
         data: {
           tenantId: requireTenantId(), number, serviceId: service.id, processVersionId: pv.id, formVersionId: fv?.id ?? null,
-          applicantName: input.applicantName, applicantEmail: input.applicantEmail || null, createdById: user.id, status: 'DRAFT',
+          applicantName: input.applicantName, applicantEmail: input.applicantEmail || null, status: 'DRAFT',
+          createdById: by.kind === 'STAFF' ? by.id : null, customerId: by.kind === 'CUSTOMER' ? by.id : null, companyId: input.companyId ?? null,
           checklist: checklist ? (checklist as unknown as Prisma.InputJsonValue) : undefined,
         },
       });
-      await this.event(tx, created.id, { type: 'created', summary: `Draft started${service.active ? '' : ' (test run of an inactive service)'}`, actor: { id: user.id, name: actorName(user) } });
+      await this.event(tx, created.id, { type: 'created', summary: `Draft started${service.active ? '' : ' (test run of an inactive service)'}`, actor: { id: by.id, name: by.name } });
       return created;
     });
     await this.audit.record({ action: 'request.created', entityType: 'Request', entityId: req.id, summary: `Started ${req.number} for ${service.name}` });
     return req;
   }
 
-  async saveDraft(requestId: string, data: Record<string, unknown>, user: AuthUser) {
+  /**
+   * Creates and submits a request whose data a module has already validated (company formation ...), in one
+   * transaction. `before` runs first in the transaction (e.g. to create the company); `after` runs once the
+   * request exists, before it enters its first stage.
+   */
+  async submitPrepared(
+    input: PreparedRequest,
+    by: Requester,
+    steps: { before?: (tx: Tx) => Promise<{ companyId?: string } | void>; after?: (tx: Tx, req: Request) => Promise<void> } = {},
+  ) {
+    const service = await this.prisma.service.findUnique({ where: { id: input.serviceId } });
+    if (!service?.processId) throw new BadRequestException('The service for this request is not set up');
+    const pv = await this.prisma.processVersion.findFirst({ where: { processId: service.processId, status: 'PUBLISHED' } });
+    if (!pv) throw new BadRequestException('The service’s process is not published');
+    const a = newAfter();
+    const actor = { id: by.id, name: by.name };
+    const req = await this.prisma.$transaction(async (tx) => {
+      const pre = steps.before ? await steps.before(tx) : undefined;
+      const number = await this.nextNumber(tx);
+      const created = await tx.request.create({
+        data: {
+          tenantId: requireTenantId(), number, serviceId: service.id, processVersionId: pv.id, formVersionId: null, source: input.source,
+          data: input.data as Prisma.InputJsonValue, applicantName: input.applicantName, applicantEmail: input.applicantEmail || null, status: 'DRAFT',
+          createdById: by.kind === 'STAFF' ? by.id : null, customerId: input.customerId ?? (by.kind === 'CUSTOMER' ? by.id : null),
+          companyId: (pre && pre.companyId) ?? input.companyId ?? null, submittedAt: new Date(),
+        },
+      });
+      await this.event(tx, created.id, { type: 'submitted', summary: 'Request submitted', actor, public: true });
+      if (steps.after) await steps.after(tx, created);
+      const r = await this.lock(tx, created.id);
+      await this.enterStage(tx, r, this.def(r).initialStage, actor, a);
+      return created;
+    }, { timeout: 20_000 });
+    await this.after(a);
+    await this.audit.record({ action: 'request.submitted', entityType: 'Request', entityId: req.id, summary: `Submitted ${req.number} for ${service.name}` });
+    return req;
+  }
+
+  async saveDraft(requestId: string, data: Record<string, unknown>, by: Requester) {
     const req = await this.prisma.request.findUnique({ where: { id: requestId }, include: { formVersion: true } });
     if (!req) throw new NotFoundException('Request not found');
     if (req.status !== 'DRAFT') throw new BadRequestException('Only drafts can be edited this way');
+    if (req.source !== 'FORM') throw new BadRequestException('This request is edited through its own application');
     const schema = this.schema(req);
-    const value = await this.validateData(schema, data, true, user.id, req.id);
+    const value = await this.validateData(schema, data, true, by, req.id);
     await this.prisma.$transaction(async (tx) => {
       await tx.request.update({ where: { id: req.id }, data: { data: value as Prisma.InputJsonValue } });
       await this.linkFiles(tx, schema, value, req.id);
     });
   }
 
-  async submit(requestId: string, user: AuthUser) {
-    const a: AfterCommit = { assign: [], jobs: [], notify: [] };
-    const actor = { id: user.id, name: actorName(user) };
+  async submit(requestId: string, by: Requester) {
+    const a = newAfter();
+    const actor = { id: by.id, name: by.name };
     const pre = await this.prisma.request.findUnique({ where: { id: requestId }, include: { formVersion: true } });
     if (!pre) throw new NotFoundException('Request not found');
+    if (pre.source !== 'FORM') throw new BadRequestException('This request is submitted through its own application');
     // Full validation (required fields, references) before taking the lock.
-    await this.validateData(this.schema(pre), pre.data as Record<string, unknown>, false, user.id, pre.id);
+    await this.validateData(this.schema(pre), pre.data as Record<string, unknown>, false, by, pre.id);
     const req = await this.prisma.$transaction(async (tx) => {
       const r = await this.lock(tx, requestId);
       if (r.status !== 'DRAFT') throw new ConflictException('This request was already submitted');
@@ -246,23 +383,32 @@ export class WorkflowEngine {
     return req;
   }
 
-  /** The applicant answers a need-more-info return: changed values go back to the waiting task(s). */
-  async resubmit(requestId: string, data: Record<string, unknown>, user: AuthUser) {
-    const a: AfterCommit = { assign: [], jobs: [], notify: [] };
-    const actor = { id: user.id, name: actorName(user) };
+  /**
+   * The applicant answers a need-more-info return: changed values go back to the waiting task(s).
+   * For module-managed requests (source other than FORM) `data` is the full new snapshot, already validated.
+   * With `opts.tx` the work joins the caller's transaction and the returned function must be called after it
+   * commits (it queues jobs, assignments and notifications); otherwise that already happened.
+   */
+  async resubmit(requestId: string, data: Record<string, unknown> | null, by: Requester, opts: { tx?: Tx; summary?: string } = {}) {
+    const a = newAfter();
+    const actor = { id: by.id, name: by.name };
     const cal = await this.tenants.calendar();
-    const req = await this.prisma.$transaction(async (tx) => {
+    const work = async (tx: Tx) => {
       const r = await this.lock(tx, requestId);
       if (r.status !== 'NEED_MORE_INFO') throw new ConflictException('This request is not waiting for more information');
       const current = r.data as Record<string, unknown>;
-      const allowed = r.returnedFields.length ? new Set(r.returnedFields) : null;
-      const merged = { ...current };
-      for (const [k, v] of Object.entries(data)) if (!allowed || allowed.has(k)) merged[k] = v;
-      const schema = this.schema(r);
-      const value = await this.validateData(schema, merged, false, user.id, r.id);
-      const changed = Object.keys(value).filter((k) => JSON.stringify(value[k]) !== JSON.stringify(current[k]));
+      let value: Record<string, unknown>;
+      if (r.source !== 'FORM') value = data ?? current;
+      else {
+        const allowed = r.returnedFields.length ? new Set(r.returnedFields) : null;
+        const merged = { ...current };
+        for (const [k, v] of Object.entries(data ?? {})) if (!allowed || allowed.has(k)) merged[k] = v;
+        const schema = this.schema(r);
+        value = await this.validateData(schema, merged, false, by, r.id);
+        await this.linkFiles(tx, schema, value, r.id);
+      }
+      const changed = Object.keys({ ...current, ...value }).filter((k) => JSON.stringify(value[k]) !== JSON.stringify(current[k]));
       await tx.request.update({ where: { id: r.id }, data: { data: value as Prisma.InputJsonValue, status: 'IN_PROGRESS', returnedFields: [] } });
-      await this.linkFiles(tx, schema, value, r.id);
       const held = await tx.task.findMany({ where: { requestId: r.id, status: 'ON_HOLD' } });
       for (const t of held) {
         const pausedMinutes = t.heldAt ? workingMinutesBetween(t.heldAt, new Date(), cal) : 0;
@@ -272,11 +418,45 @@ export class WorkflowEngine {
         });
         if (t.assigneeId) a.notify.push({ userId: t.assigneeId, title: `${r.number} is back`, body: `The applicant answered your request for information on "${t.name}".`, link: `/requests/${r.id}` });
       }
-      await this.event(tx, r.id, { type: 'resubmitted', summary: changed.length ? `Applicant resubmitted (${changed.length} answer${changed.length === 1 ? '' : 's'} changed)` : 'Applicant resubmitted without changes', actor, public: true, data: { changed } });
+      await this.event(tx, r.id, {
+        type: 'resubmitted', actor, public: true, data: { changed },
+        summary: opts.summary ?? (changed.length ? `Applicant resubmitted (${changed.length} answer${changed.length === 1 ? '' : 's'} changed)` : 'Applicant resubmitted without changes'),
+      });
+      // A reopened task may already be done (e.g. the payment arrived by card meanwhile).
+      const def = this.def(r);
+      for (const t of held) {
+        const stage = stageOf(def, t.stageKey);
+        const tpl = stage?.tasks.find((x) => x.key === t.templateKey);
+        if (stage && tpl && t.stageKey === r.stageKey) await this.autoComplete(tx, r, stage, t.id, tpl, a);
+      }
       return r;
-    });
+    };
+    const req = opts.tx ? await work(opts.tx) : await this.prisma.$transaction(work, { timeout: 20_000 });
+    const run = async () => {
+      await this.after(a);
+      await this.audit.record({ action: 'request.resubmitted', entityType: 'Request', entityId: req.id, summary: `Resubmitted ${req.number}` });
+    };
+    // Inside a caller's transaction, side effects must wait for its commit.
+    if (opts.tx) return run;
+    await run();
+    return async () => undefined;
+  }
+
+  /** Completes open tasks of the current stage whose system steps say they are already done (e.g. after a card payment). */
+  async runAutoActions(requestId: string) {
+    const a = newAfter();
+    await this.prisma.$transaction(async (tx) => {
+      const r = await this.lock(tx, requestId);
+      if (r.status !== 'IN_PROGRESS') return;
+      const stage = stageOf(this.def(r), r.stageKey);
+      if (!stage || stage.type !== 'WORK') return;
+      const open = await tx.task.findMany({ where: { requestId, stageKey: stage.key, status: 'OPEN' } });
+      for (const t of open) {
+        const tpl = stage.tasks.find((x) => x.key === t.templateKey);
+        if (tpl && (await this.autoComplete(tx, r, stage, t.id, tpl, a))) break;
+      }
+    }, { timeout: 20_000 });
     await this.after(a);
-    await this.audit.record({ action: 'request.resubmitted', entityType: 'Request', entityId: req.id, summary: `Resubmitted ${req.number}` });
   }
 
   async cancel(requestId: string, reason: string, user: AuthUser) {
@@ -356,7 +536,7 @@ export class WorkflowEngine {
    * With a return-to-applicant action, `returnedFields` lists what the applicant must fix (empty = anything).
    */
   async complete(taskId: string, input: { action: string; comment?: string; data?: Record<string, unknown>; returnedFields?: string[] }, user: AuthUser) {
-    const a: AfterCommit = { assign: [], jobs: [], notify: [] };
+    const a = newAfter();
     const actor = { id: user.id, name: actorName(user) };
     const pre = await this.prisma.task.findUnique({ where: { id: taskId } });
     if (!pre) throw new NotFoundException('Task not found');
@@ -377,11 +557,12 @@ export class WorkflowEngine {
       // Field edits allowed in this stage.
       const schema = this.schema(req);
       if (input.data && Object.keys(input.data).length) {
+        if (req.source !== 'FORM') throw new BadRequestException('This request’s answers cannot be edited on the task');
         const editable = new Set(stage.editableFields ?? []);
         const bad = Object.keys(input.data).filter((k) => !editable.has(k));
         if (bad.length) throw new ForbiddenException(`These fields cannot be changed at this stage: ${bad.join(', ')}`);
         const current = req.data as Record<string, unknown>;
-        const value = await this.validateData(schema, { ...current, ...input.data }, false, user.id, req.id);
+        const value = await this.validateData(schema, { ...current, ...input.data }, false, staffRequester(user), req.id);
         const changed = Object.keys(input.data).filter((k) => JSON.stringify(value[k]) !== JSON.stringify(current[k]));
         if (changed.length) {
           await tx.request.update({ where: { id: req.id }, data: { data: value as Prisma.InputJsonValue } });
@@ -390,33 +571,13 @@ export class WorkflowEngine {
         }
       }
 
+      await this.hooks.run(action.hooks, this.hookContext(tx, req, actor, task.stageKey, a, { action: action.key, comment }));
       if (action.email) a.jobs.push({ kind: 'email', tenantId: requireTenantId(), requestId: req.id, templateCode: action.email, stageKey: task.stageKey, comment });
-
-      if (action.returnToApplicant) {
-        const known = new Set(allFields(schema).map((f) => f.key));
-        const returned = (input.returnedFields ?? []).filter((k) => known.has(k));
-        await tx.task.update({ where: { id: task.id }, data: { status: 'ON_HOLD', heldAt: new Date(), outcome: action.key, comment } });
-        await tx.request.update({ where: { id: req.id }, data: { status: 'NEED_MORE_INFO', returnedFields: returned } });
-        await this.event(tx, req.id, { type: 'returned', summary: `More information requested${comment ? `: ${comment}` : ''}`, actor, public: true, data: { taskId: task.id, fields: returned, comment } });
-        return { req, moved: false };
-      }
-
-      await tx.task.update({ where: { id: task.id }, data: { status: 'COMPLETED', outcome: action.key, comment, completedById: user.id, completedAt: new Date(), assigneeId: task.assigneeId ?? user.id } });
-      await this.event(tx, req.id, { type: 'task_completed', summary: `"${task.name}": ${action.label}${comment ? ` — ${comment}` : ''}`, actor, data: { taskId: task.id, action: action.key, comment } });
-
-      if (action.to) {
-        await tx.task.updateMany({ where: { requestId: req.id, status: { in: [...OPENISH] } }, data: { status: 'CANCELLED', completedAt: new Date() } });
-        await this.enterStage(tx, req, action.to, actor, a);
-        return { req, moved: true };
-      }
-      const remaining = await tx.task.count({ where: { requestId: req.id, stageKey: task.stageKey, status: { in: [...OPENISH] } } });
-      if (remaining === 0) {
-        if (!stage.next) throw new BadRequestException('The process does not say where to go after this stage');
-        await this.enterStage(tx, req, stage.next, actor, a);
-        return { req, moved: true };
-      }
-      return { req, moved: false };
-    });
+      const known = new Set(allFields(schema).map((f) => f.key));
+      const returned = action.returnToApplicant ? (input.returnedFields ?? []).filter((k) => known.has(k)) : [];
+      const moved = await this.finish(tx, req, task, stage, action, actor, comment, a, returned);
+      return { req, moved };
+    }, { timeout: 20_000 });
 
     await this.after(a);
     await this.audit.record({ action: 'task.completed', entityType: 'Task', entityId: taskId, summary: `${result.req.number} "${pre.name}": ${input.action}` });

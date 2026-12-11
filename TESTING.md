@@ -1,6 +1,6 @@
 # Test checklist: back office (Phases 1 and 2)
 
-**Scope:** everything built in Phase 1 (sections 1–11) and Phase 2 (sections 12–21). Tick each item as you test it.
+**Scope:** everything built in Phase 1 (sections 1–11) and Phase 2 (sections 12–28). Sections 22–28 cover the screens added after comparing with the reference admin screenshots. Tick each item as you test it.
 
 **Before you start**
 - Run `docker compose up --build` and wait until http://localhost:3100 loads.
@@ -156,17 +156,23 @@ Create a test role with only **Dashboard** + **Staff users → see**, give it to
 - [ ] Configuration → Settings shows the tenant name, time zone, working days and working hours.
 - [ ] Change the working hours and save. An end time before the start time is refused.
 - [ ] Holidays are added in Masters → Holidays (next section), not here.
+- [ ] Email configuration: set a sender name and a reply-to address, save. The next email in Mailpit shows that sender name and reply-to.
+- [ ] Document header and footer: enter some HTML (for example `<strong>{{ tenant.name }}</strong>`), save. A document template's preview and the next generated PDF use it. Clear both fields to go back to the standard layout.
+- [ ] Saving settings keeps everything else (initial processes, seed version) intact.
 
 ## 13. Masters
 
-- [ ] Masters lists the built-in lists (countries, activities, legal forms, holidays and more) with item counts, plus a Custom group.
+- [ ] Masters groups the lists in sections like the reference admin: Activity management, General, People, Documents, Notes and reasons, FAQ/CMS and enquiries, Banking, Others, and Templates (links to the templates list). Each list shows its item count.
+- [ ] The search box filters the lists by name.
+- [ ] The new built-in lists have starter items: document types, note categories and subcategories, rejection reasons, enquiry types, FAQ and tutorial categories, FAQs, tutorials, banks, bank branches, KPIs, facilities, contact directory.
+- [ ] Legal forms and designations have a Risk level field (used by risk scoring).
 - [ ] Open Countries: search and the status filter work, and paging works.
 - [ ] Click an item, change its Arabic name, save. Mark one inactive: it no longer appears in form pickers.
 - [ ] The Fields tab of a built-in list is locked.
 - [ ] "Export CSV" downloads every item. "Import" → "Download a template" gives a CSV with the right columns.
 - [ ] Import a CSV with one bad row: the check lists the row and its problem, and nothing is saved.
 - [ ] Fix the file and import again: the new and updated counts are shown, and the items appear.
-- [ ] "New list": create a custom list, add fields (text, choice, a reference to another list), save, then add items.
+- [ ] "New list": create a custom list in a section of your choice, add fields (text, choice, a reference to another list), save, then add items. Its section can be changed on the Fields tab.
 - [ ] A custom list with items cannot be deleted; an empty one can.
 - [ ] Add a holiday for a working day this week: task due dates (section 18) skip it.
 
@@ -246,13 +252,64 @@ Create a test role with only **Dashboard** + **Staff users → see**, give it to
 - [ ] Publish a new version of the form or process while a request is running. The running request keeps the old version (shown on the request page). New requests use the new one.
 - [ ] Optional, multi-tenant: create a second tenant with `pnpm tenant:create` (see README → Tenants). Its host shows only its own data, and a session from one tenant is refused on the other's host.
 
+## 22. Dashboard (reference layout)
+
+- [ ] The dashboard opens with a black "Hello, name" banner showing My tasks, Tasks on hold, Team tasks and My overdue. Each number opens the matching task list.
+- [ ] Open tasks lists the open tasks in your queues (task, request number, applicant, due, assignee or "Unassigned"). "View all" opens the Team tab.
+- [ ] Team activity lists the latest steps on your team's requests; each request number opens the request.
+- [ ] As the Licensing Officer, only requests from your queues appear in Team activity.
+
+## 23. Document groups
+
+- [ ] Configuration → Document groups lists the sample "Individual KYC" group.
+- [ ] Open it: add a document (Masters → Document types), mark it required or optional, add a note, reorder with the arrows, save. The same document cannot be added twice.
+- [ ] Each document shows its accepted files (PDF, image or both) and whether it asks for an expiry date.
+- [ ] On a service, choose the group under "Required documents" and save. The readiness panel shows how many document types are active.
+- [ ] Start a request on that service: the form ends with a "Required documents" section with one upload per document, plus an expiry date where asked.
+- [ ] Submit without a required document: refused with the field marked. A PDF uploaded for an image-only document is refused.
+- [ ] Change the group afterwards: the running request keeps its original list; a new request gets the new one.
+- [ ] A group used by a service cannot be deleted.
+
+## 24. Request notes
+
+- [ ] On a request page, Activity has an "Add an internal note" box with a note category and, after choosing one, its subcategories.
+- [ ] Add a note: it appears at the top of the activity with a "Note" badge and the category, and is marked internal.
+- [ ] A Licensing Officer can add notes on requests in their queues.
+
+## 25. Initial processes
+
+- [ ] Configuration → Initial processes lists the customer journeys (name reservation, formation, renewal, amendment, deregistration, employee visa, visa renewal, visa cancellation) and the phase that uses each.
+- [ ] Choose a service for one journey and save; reload: the choice is kept. Set it back to "Not set".
+
+## 26. Record fields (employee and company fields)
+
+- [ ] Configuration → Record fields has Employee and Company tabs.
+- [ ] Add fields of several types, tick "Group update" on one, save. Reload: fields and the group-update mark are kept.
+- [ ] A reference field must point to an existing master list.
+
+## 27. Risk configuration
+
+- [ ] Compliance → Risk configuration has Company risk and Visa risk tabs, using the default rules at first.
+- [ ] Change a factor weight: the share column updates. Save, reload: kept.
+- [ ] Invalid rules are refused, for example a category limit lower than the one before it.
+- [ ] Calculator (company): choose the activity "Precious metals and jewellery trading" (high risk): category High. Choose only "Software development" with screening "No match": category Low.
+- [ ] Choose "Software development" and screening "Confirmed match": with "Any high factor puts the record in the highest category" on, the result is High and says it was moved up; with it off, Medium.
+- [ ] A Licensing Officer cannot open Risk configuration; a Compliance Officer can view and change it.
+
+## 28. Templates from Masters
+
+- [ ] Masters → Templates → "Email templates" opens the templates list filtered to email.
+
 ---
 
 ## Not built yet (do not test)
 
 - Companies, reports, chained processes (one service runs one process), and a "Future" tab for tasks.
 - Sending WhatsApp messages: they are prepared and logged only.
-- Customer and partner portals, payments, visas, integrations (UAE PASS, banks, World-Check).
+- Customer and partner portals, payments, visas, integrations (UAE PASS, banks, World-Check, GDRFA, MOFA, Zoho, payment gateway, SMS, Adobe Sign).
+- Risk scores are not yet applied to requests automatically: the calculator shows the result; scoring on real companies and visas comes with those records (Phases 4–5) and screening with World-Check (Phase 7).
+- Record fields appear on company and employee records once those records exist (Phases 4–5). Initial processes are used by the customer portal (Phase 3).
+- Enforcement (violations, schedules, reports), IDN process mapping, meeting bookings, CMS pages and the integration settings tiles are in later phases.
 - Real client IP addresses in the audit log. Locally it shows the admin container's IP.
 
 ## Known local-only settings

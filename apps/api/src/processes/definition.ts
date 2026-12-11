@@ -23,6 +23,8 @@ export const actionSchema = z.object({
   style: z.enum(['primary', 'default', 'danger']).optional(),
   /** EMAIL template sent to the applicant when this action is chosen (e.g. the need-more-info message). */
   email: z.string().max(60).optional(),
+  /** System steps run when this action is chosen (e.g. payment.confirm), from src/workflow/hooks.ts. */
+  hooks: z.array(z.string().max(60)).max(5).optional(),
 });
 
 export const taskTemplateSchema = z.object({
@@ -57,6 +59,8 @@ export const stageSchema = z.object({
   emails: z.array(z.string().max(60)).max(10).optional(),
   /** On entering the stage: WHATSAPP templates (logged until the WhatsApp integration in Phase 7). */
   whatsapp: z.array(z.string().max(60)).max(10).optional(),
+  /** On entering the stage: system steps (e.g. company.activate), run before documents are generated. */
+  hooks: z.array(z.string().max(60)).max(5).optional(),
 });
 
 export const definitionSchema = z.object({
@@ -144,5 +148,7 @@ export function referencesOf(def: ProcessDefinition) {
     emails: uniq(def.stages.flatMap((s) => [...(s.emails ?? []), ...s.tasks.flatMap((t) => t.actions.map((a) => a.email).filter((e): e is string => !!e))])),
     whatsapp: uniq(def.stages.flatMap((s) => s.whatsapp ?? [])),
     fields: uniq(def.stages.flatMap((s) => [...(s.editableFields ?? []), ...(s.hiddenFields ?? [])])),
+    stageHooks: uniq(def.stages.flatMap((s) => s.hooks ?? [])),
+    actionHooks: uniq(def.stages.flatMap((s) => s.tasks.flatMap((t) => t.actions.flatMap((a) => a.hooks ?? [])))),
   };
 }

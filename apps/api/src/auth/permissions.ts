@@ -33,6 +33,10 @@ export const PERMISSIONS = {
   TASKS_MANAGE: 'tasks.manage',
   RISK_VIEW: 'risk.view',
   RISK_MANAGE: 'risk.manage',
+  COMPANIES_VIEW: 'companies.view',
+  CUSTOMERS_VIEW: 'customers.view',
+  CUSTOMERS_MANAGE: 'customers.manage',
+  BILLING_VIEW: 'billing.view',
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -68,6 +72,10 @@ export const PERMISSION_CATALOG: { code: PermissionCode; module: string; descrip
   { code: 'tasks.manage', module: 'Tasks', description: 'See every queue and reassign any task' },
   { code: 'risk.view', module: 'Risk', description: 'See the risk configuration and use the risk calculator' },
   { code: 'risk.manage', module: 'Risk', description: 'Change company and visa risk scoring and screening settings' },
+  { code: 'companies.view', module: 'Companies', description: 'See the company register: companies, their people, activities, users and documents' },
+  { code: 'customers.view', module: 'Customers', description: 'See customer portal accounts' },
+  { code: 'customers.manage', module: 'Customers', description: 'Deactivate and reactivate customer portal accounts' },
+  { code: 'billing.view', module: 'Billing', description: 'See invoices and payments' },
 ];
 
 export const SUPER_ADMIN_ROLE = 'super_admin';
