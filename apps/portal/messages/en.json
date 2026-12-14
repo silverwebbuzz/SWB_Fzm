@@ -158,7 +158,7 @@
   },
   "apply": {
     "title": "New company",
-    "subtitle": "Apply online in 14 steps. Your answers are saved as you go, so you can stop and continue later.",
+    "subtitle": "Apply online in {count} steps. Your answers are saved as you go, so you can stop and continue later.",
     "inProgress": "Applications in progress",
     "startNew": "Start a new application",
     "submitted": "Submitted applications",
@@ -179,6 +179,10 @@
       "REDOMICILIATION": {
         "title": "Move an existing company",
         "body": "Move a company registered elsewhere into the free zone."
+      },
+      "NEW": {
+        "title": "Company – New",
+        "body": "Set up a new company: choose the formation type, activities, name and people, then pay and submit."
       }
     }
   },
@@ -187,60 +191,40 @@
     "newCompany": "New company",
     "steps": {
       "package": {
-        "title": "Package",
-        "body": "Choose the licence package. It sets the price, the number of visas and how many activities are included."
+        "title": "Formation package",
+        "body": "Choose how the company is formed, its company type, the licence package, visas and add-ons."
       },
       "activities": {
-        "title": "Activities",
-        "body": "Choose what the company will do. The first one you mark is the main activity."
+        "title": "Business activities",
+        "body": "Choose what the company will do, then tell us about the business."
       },
       "company": {
-        "title": "Company",
-        "body": "Propose up to three names in order of preference, and set the company type and share capital."
-      },
-      "visas": {
-        "title": "Visas",
-        "body": "How many residence visas the company needs now."
-      },
-      "immigration": {
-        "title": "Immigration card",
-        "body": "The establishment card lets the company sponsor visas."
-      },
-      "office": {
-        "title": "Office",
-        "body": "Choose an office type and give the company’s contact details."
+        "title": "Company information",
+        "body": "The company name, its share capital, office and contact details."
       },
       "shareholders": {
-        "title": "Shareholders",
-        "body": "Who owns the company, and what share each one holds."
+        "title": "Shareholder information",
+        "body": "Who owns the company, their details as in the passport, and the share each one holds."
       },
-      "manager": {
-        "title": "Manager",
-        "body": "The person who runs the company day to day."
+      "managers": {
+        "title": "Managers & directors",
+        "body": "The manager, the directors and the ultimate beneficial owners of the company."
       },
-      "directors": {
-        "title": "Directors",
-        "body": "The people on the board of the company."
+      "remarks": {
+        "title": "Additional remarks",
+        "body": "Anything else we should know about this application."
       },
-      "ubo": {
-        "title": "Beneficial owners",
-        "body": "The people who ultimately own or control the company."
-      },
-      "business": {
-        "title": "Nature of business",
-        "body": "Tell us about the business, its expected turnover and where the money comes from."
-      },
-      "addons": {
-        "title": "Add-ons",
-        "body": "Extra services you can add to your application."
+      "terms": {
+        "title": "Terms & conditions",
+        "body": "Read and accept the terms of the company formation."
       },
       "review": {
-        "title": "Review",
-        "body": "Check your answers and the fees before you pay."
+        "title": "Review application",
+        "body": "Check every answer and the fees. Use Edit to change a section."
       },
       "payment": {
         "title": "Payment",
-        "body": "Pay by card, or by bank transfer with a proof of payment."
+        "body": "The summary and breakdown of fees, and how you would like to pay."
       }
     },
     "back": "Back",
@@ -268,7 +252,43 @@
       "activities": "{count, plural, one {# activity included} other {# activities included}}",
       "duration": "{months, plural, one {# month} other {# months}} licence",
       "licence": "{type} licence",
-      "changeWarning": "Changing the package asks the activities, visa and immigration card questions again."
+      "changeWarning": "Changing the package asks the activities, visa and immigration card questions again.",
+      "typeTitle": "Formation type",
+      "typeNote": "The formation type decides how the application is handled. You cannot change it after you submit.",
+      "types": {
+        "STANDARD": {
+          "title": "Standard formation",
+          "body": "A new company, handled in the usual order."
+        },
+        "FAWRI": {
+          "title": "Fast-track formation",
+          "body": "A new company, handled first by our team for an extra fee."
+        },
+        "REDOMICILIATION": {
+          "title": "Re-domiciliation",
+          "body": "Move a company registered elsewhere to this free zone."
+        }
+      },
+      "extra": "+ {amount}",
+      "companyTypeTitle": "Company type",
+      "shareholdersRange": "{min} to {max} shareholders",
+      "shareholdersMin": "At least {min} shareholders",
+      "noCorporate": "Only people can be shareholders",
+      "companyTypeNote": "Changing the company type asks the shareholder questions again.",
+      "packageTitle": "Licence package",
+      "packageHint": "The package sets the price, how many visas the company can have and how many activities are included.",
+      "visaTitle": "Visas and establishment card",
+      "quota": "{count, plural, one {Your package allows # visa.} other {Your package allows # visas.}}",
+      "noQuota": "Your package does not include visas.",
+      "choosePackageFirst": "Choose a package first.",
+      "visasRequested": "Visas needed now",
+      "visasHint": "You can apply for the rest of your quota later.",
+      "card": "Establishment (immigration) card",
+      "cardNeeded": "Needed, because the company will sponsor visas.",
+      "cardOptional": "Optional. The card lets the company sponsor visas later.",
+      "addonsTitle": "Add-ons",
+      "addonsHint": "Extra services you can add to the application.",
+      "shareholdersExact": "{count, plural, one {One shareholder} other {# shareholders}}"
     },
     "activities": {
       "chosen": "{count, plural, =0 {No activities chosen} one {# activity chosen} other {# activities chosen}}",
@@ -289,36 +309,72 @@
       "added": "Added",
       "noResults": "No activities match your search.",
       "prev": "Previous",
-      "next": "Next"
+      "next": "Next",
+      "methodTitle": "How would you like to choose your activities?",
+      "methodHint": "You can switch at any time; your selections are kept.",
+      "methods": {
+        "GUIDED": {
+          "title": "Help me select my business activities",
+          "body": "Browse the activities by sector and group."
+        },
+        "SEARCH": {
+          "title": "I know the activities I need",
+          "body": "Search by name or code."
+        }
+      },
+      "listTitle": "Business activities",
+      "listHintGuided": "Choose a sector, open a group and tick the activities you need.",
+      "listHintSearch": "Type at least two letters of a name or a code.",
+      "sectors": "Sectors",
+      "typeToSearch": "Type to search the activities.",
+      "otherGroup": "Other activities",
+      "notOnline": "Not available for selection",
+      "max": "You can choose at most {count} activities.",
+      "selectionsTitle": "Your selections",
+      "reset": "Reset selections",
+      "primaryHint": "The main activity is shown first on the licence.",
+      "note1": "Some activities need approval from another authority before the licence is issued. We will contact you if they do.",
+      "note2": "Activities that are not available for selection can be requested from our team after the company is formed."
     },
     "company": {
-      "namesHint": "Names must be in English. We check the first name first; if it cannot be used we try the next.",
       "name": "Name choice {n}",
-      "nameRequired": "Required",
-      "nameOptional": "Optional",
       "available": "Available",
-      "nameAr": "Arabic name",
-      "nameArHint": "Optional. We can translate the name for you.",
-      "legalForm": "Company type",
-      "choose": "Choose…",
-      "shareholdersRange": "{min} to {max} shareholders",
-      "shareholdersMin": "At least {min} shareholders",
-      "noCorporate": "only people can be shareholders",
       "capital": "Share capital (AED)",
       "count": "Number of shares",
       "value": "Value of one share",
-      "valueUneven": "Must divide evenly"
-    },
-    "visas": {
-      "quota": "{count, plural, one {Your package includes up to # visa.} other {Your package includes up to # visas.}}",
-      "noQuota": "Your package does not include visas.",
-      "label": "Visas needed",
-      "hint": "You can apply for the visas themselves after the company is formed."
-    },
-    "immigration": {
-      "label": "Establishment card",
-      "needed": "{count, plural, one {Needed for the visa you asked for.} other {Needed for the # visas you asked for.}}",
-      "optional": "Optional when you do not need visas now."
+      "valueUneven": "Must divide evenly",
+      "reservedQuestion": "Would you like to use a reserved name?",
+      "reservedNote": "Choose Yes if you already reserved a name with us and have the name reservation certificate.",
+      "reservedTitle": "Reserved name",
+      "reservedName": "Reserved company name",
+      "reservationFile": "Name reservation certificate",
+      "reservationFileHint": "PDF or image, up to 10 MB.",
+      "languageTitle": "Primary language of the name",
+      "language": {
+        "EN": "English",
+        "AR": "Arabic"
+      },
+      "namesNote": "{count, plural, one {One name must be provided.} other {# names must be provided, in order of preference.}}",
+      "namesTitle": "Preferred company names ({language})",
+      "translationTitle": "Company name translation",
+      "translationHint": "How should we write the name in {language}?",
+      "translation": {
+        "DIRECT": {
+          "title": "Direct translation",
+          "body": "Translate the meaning of the words."
+        },
+        "PHONETIC": {
+          "title": "Phonetic sound",
+          "body": "Write the name as it sounds."
+        },
+        "OWN": {
+          "title": "I will provide my own translation",
+          "body": "Type the translated name yourself."
+        }
+      },
+      "translatedName": "Company name in {language}",
+      "capitalTitle": "Share capital",
+      "capitalHint": "The capital divided into shares of equal value."
     },
     "office": {
       "type": "Office type",
@@ -340,32 +396,9 @@
       "email": "Company email",
       "phone": "Company phone",
       "address": "Mailing address",
-      "addressHint": "Optional. Where we can send post for the company."
-    },
-    "people": {
-      "intro": {
-        "shareholders": "Add each shareholder and their share. Shares must add up to 100%. Shareholders can be people or companies.",
-        "manager": "Choose one person as the manager. It can be a shareholder or someone else.",
-        "directors": "Tick everyone who sits on the board. You need at least one director.",
-        "ubo": "Tick every person who owns 25% or more, directly or through a company. For each corporate shareholder, declare the person behind it."
-      },
-      "choose": "Choose {name}",
-      "unnamed": "Name missing",
-      "share": "Share",
-      "through": "Owns through",
-      "direct": "Owns directly",
-      "via": "Through {name}",
-      "edit": "Edit {name}",
-      "remove": "Remove {name}",
-      "empty": "No one added yet.",
-      "total": "Total shares: {total}%",
-      "add": {
-        "shareholders": "Add a person",
-        "manager": "Add a manager",
-        "directors": "Add a director",
-        "ubo": "Add a beneficial owner"
-      },
-      "addCorporate": "Add a company"
+      "addressHint": "Optional. Where we can send post for the company.",
+      "title": "Office and contact details",
+      "hint": "Where the company will work and how we can reach it."
     },
     "person": {
       "individualTitle": "Person",
@@ -402,8 +435,37 @@
         "passportFile": "Upload the passport copy",
         "corporateName": "Enter the company name",
         "registrationNumber": "Enter the registration number",
-        "coiFile": "Upload the certificate of incorporation"
-      }
+        "coiFile": "Upload the certificate of incorporation",
+        "phone": "Enter the mobile number",
+        "address": "Enter the address",
+        "addressCountry": "Choose the country",
+        "city": "Enter the city",
+        "placeOfBirth": "Choose the place of birth",
+        "passportIssuePlace": "Enter where the passport was issued",
+        "passportIssueDate": "Enter the passport issuing date",
+        "passportCountry": "Choose the passport issuance country",
+        "specialFile": "Upload the special page of the passport",
+        "answer": "Choose an answer"
+      },
+      "mobile": "Mobile number",
+      "dialCode": "Country code",
+      "fullNameAr": "Full name (in Arabic)",
+      "placeOfBirth": "Place of birth",
+      "address": "Address line",
+      "addressCountry": "Country",
+      "city": "City",
+      "passportIssuePlace": "Passport issuing location",
+      "passportIssueDate": "Passport issuing date",
+      "passportCountry": "Passport issuance country",
+      "specialFile": "Special page of the passport",
+      "specialFileOptional": "Special page of the passport (optional)",
+      "specialFileHint": "The page with the address or observations, if your passport has one.",
+      "accuracyNote": "Please answer the questions below accurately. They are used for the visa and immigration process.",
+      "visitedUae": "Have you visited the UAE before?",
+      "hasResidenceVisa": "Do you hold a valid UAE residence visa?",
+      "insideUae": "Are you currently inside or outside the UAE?",
+      "inside": "Inside the UAE",
+      "outside": "Outside the UAE"
     },
     "business": {
       "description": "What will the company do?",
@@ -431,37 +493,43 @@
       "addCountry": "Add a country…",
       "removeCountry": "Remove country",
       "website": "Website",
-      "optional": "Optional"
-    },
-    "addons": {
-      "none": "No add-ons are offered at the moment.",
-      "next": "Save and review"
+      "optional": "Optional",
+      "title": "About the business",
+      "hint": "Tell us what the company will do, its expected turnover and where the money comes from."
     },
     "review": {
       "edit": "Edit",
       "package": "Package",
-      "type": "Application",
       "primary": "main",
       "names": "Names",
-      "nameAr": "Arabic name",
       "legalForm": "Company type",
       "capital": "Share capital",
       "shares": "{count, plural, one {# share} other {# shares}}",
       "visas": "Visas",
       "card": "Establishment card",
-      "yes": "Yes",
-      "no": "No",
       "officeType": "Office",
       "contact": "Contact",
-      "people": "People",
-      "noAddons": "None",
       "fees": "Fees",
       "promo": "Promo code",
       "promoHint": "Optional",
-      "declaration": "I confirm the information I gave is true and complete, and I accept the free zone’s terms and conditions.",
       "checkout": "Confirm and go to payment",
       "resubmit": "Send the changes",
-      "resubmitted": "Your changes were sent."
+      "resubmitted": "Your changes were sent.",
+      "formationType": "Formation type",
+      "addons": "Add-ons",
+      "none": "None",
+      "description": "Description",
+      "turnover": "Expected turnover",
+      "funds": "Source of funds",
+      "countries": "Countries",
+      "website": "Website",
+      "reservedName": "Reserved name",
+      "language": "Name language",
+      "translation": "Translation",
+      "translatedName": "Translated name",
+      "noRemarks": "No remarks.",
+      "termsAccepted": "Accepted.",
+      "termsNotAccepted": "Not accepted yet."
     },
     "payment": {
       "notYet": "Review your answers first",
@@ -482,9 +550,75 @@
       "cancelTitle": "Cancel this application?",
       "cancelBody": "The invoice is cancelled and you cannot continue this application. You can start a new one any time.",
       "cancelConfirm": "Cancel application",
-      "keep": "Keep it"
+      "keep": "Keep it",
+      "summaryTitle": "Summary & breakdown of fees",
+      "methodTitle": "Choose your payment method"
     },
-    "stepList": "Steps"
+    "stepList": "Steps",
+    "yes": "Yes",
+    "no": "No",
+    "progress": "Your progress: {done} of {total} steps",
+    "total": "Total",
+    "shareholders": {
+      "countTitle": "Number of shareholders",
+      "countHint": "This company type allows {min} to {max} shareholders.",
+      "count": "Number of shareholders",
+      "countNote": "Use the bin icon to delete a shareholder, or Add shareholder to add one. Shares must add up to 100%.",
+      "listTitle": "Shareholders",
+      "listHint": "Open each shareholder to fill in their details as they appear in the passport or certificate.",
+      "holder": "Shareholder {n}",
+      "noName": "Details not filled in yet",
+      "delete": "Delete",
+      "remove": "Delete shareholder {n}",
+      "hasProblems": "Some details are missing or need a change. Open this shareholder to see them.",
+      "existing": "Is this an existing user?",
+      "choosePerson": "Choose the person",
+      "choosePersonHint": "We copy their details from your other companies. Upload the documents again.",
+      "kind": "Shareholder type",
+      "individual": "Individual",
+      "individualBody": "A person, with a passport.",
+      "corporate": "Company",
+      "corporateBody": "A company registered in the UAE or abroad.",
+      "noCorporate": "This company type does not allow company shareholders.",
+      "share": "Share (%)",
+      "shareNeeded": "Enter the share percentage",
+      "add": "Add shareholder",
+      "total": "Total of shares: {total}%"
+    },
+    "managers": {
+      "managerTitle": "Manager",
+      "managerHint": "Choose exactly one manager. The manager runs the company day to day.",
+      "directorsTitle": "Directors",
+      "directorsHint": "Choose at least one director.",
+      "uboTitle": "Ultimate beneficial owners",
+      "uboHint": "The people who ultimately own or control the company.",
+      "uboNote": "Every person owning 25% or more must be declared as a beneficial owner.",
+      "uboNoteCorporate": "Every person owning 25% or more must be declared, and for each company shareholder, the people who own it.",
+      "choose": "Choose {name}",
+      "noName": "Name not given",
+      "edit": "Edit {name}",
+      "remove": "Remove {name}",
+      "empty": "No people yet. Add one below.",
+      "through": "Owns the company",
+      "direct": "Directly",
+      "via": "Through {name}",
+      "add": {
+        "manager": "Add a new manager",
+        "directors": "Add a new director",
+        "ubo": "Add a new beneficial owner"
+      }
+    },
+    "remarks": {
+      "question": "Do you have any additional remarks?",
+      "hint": "For example, a deadline, a special request or something about the shareholders.",
+      "text": "Your remarks",
+      "textHint": "Up to 2,000 characters."
+    },
+    "terms": {
+      "title": "Terms and conditions",
+      "hint": "Please read the terms before you continue.",
+      "accept": "I have read and accept the terms and conditions, and I confirm the information I gave is true and complete."
+    }
   },
   "pay": {
     "method": "Payment method",

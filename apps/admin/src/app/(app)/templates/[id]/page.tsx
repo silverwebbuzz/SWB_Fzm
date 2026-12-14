@@ -134,7 +134,7 @@ export default function TemplateEditorPage() {
         </div>
         <div className="space-y-4 xl:sticky xl:top-6 xl:col-span-2 xl:self-start">
           {missing.length ? (
-            <div className="flex gap-2 rounded-lg border-2 border-foreground p-3 text-sm">
+            <div className="flex gap-2 rounded-lg border-2 border-destructive p-3 text-sm text-destructive">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
               <p>{t('unknownVariables', { names: missing.join(', ') })}</p>
             </div>

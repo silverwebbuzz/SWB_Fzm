@@ -10,8 +10,10 @@ import { PlatformPrisma, PrismaService, TenantTx } from '../prisma/prisma.servic
 import { TenantsService } from '../tenants/tenants';
 import { Requester, WorkflowEngine } from '../workflow/engine';
 import { WorkflowHooks } from '../workflow/hooks';
+import { RulesService } from '../tenants/rules';
 import {
-  ApplicationData, checkPeople, checkStep, DATA_STEPS, DataStep, dataKeyOf, FieldErrors, fileIdsOf, Lookups, missingBefore, nameKey, nameProblem, parseStep, PEOPLE_STEPS, Person, StepKey, STEPS,
+  ApplicationData, arabicNameProblem, checkPeople, checkStep, companyNames, countryIdsOf, DATA_STEPS, DataStep, dataKeyOf, FieldErrors, fileIdsOf, Lookups, missingBefore, nameKey, nameProblem,
+  parseStep, PEOPLE_STEPS, peopleStepOf, Person, StepKey, STEPS, upgradeData,
 } from './steps';
 
 const ACTIVE_COMPANY = { notIn: ['REJECTED', 'CANCELLED'] as ('REJECTED' | 'CANCELLED')[] };
@@ -43,6 +45,7 @@ export class FormationService implements OnModuleInit {
     private readonly engine: WorkflowEngine,
     private readonly hooks: WorkflowHooks,
     private readonly tenants: TenantsService,
+    private readonly rules: RulesService,
   ) {}
 
   onModuleInit() {
@@ -109,23 +112,25 @@ export class FormationService implements OnModuleInit {
 
   /** Lists for the wizard: packages, company types, add-ons and fees. Activities and countries come from search endpoints. */
   async catalog() {
-    const [packages, legalForms, fees, open] = await Promise.all([
+    const [packages, legalForms, fees, open, rules] = await Promise.all([
       this.prisma.masterItem.findMany({ where: { typeKey: 'package', active: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
       this.prisma.masterItem.findMany({ where: { typeKey: 'legal_form', active: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
       this.billing.fees(),
       this.service(),
+      this.rules.get(),
     ]);
     const billing = await this.tenants.billing();
     return {
       open: !!open,
       vatRate: billing.vatRate,
+      rules: rules.formation,
       packages: packages.map((p) => {
         const a = p.attributes as { price?: number; visaQuota?: number; includedActivities?: number; licenceType?: string; durationMonths?: number; description?: string };
         return { id: p.id, code: p.code, name: p.name, nameAr: p.nameAr, price: Number(a.price ?? 0), visaQuota: Number(a.visaQuota ?? 0), includedActivities: Number(a.includedActivities ?? 3), licenceType: a.licenceType ?? null, durationMonths: Number(a.durationMonths ?? 12), description: a.description ?? null };
       }),
       legalForms: legalForms.map((l) => {
-        const a = l.attributes as { minShareholders?: number; maxShareholders?: number; corporateShareholders?: boolean };
-        return { id: l.id, code: l.code, name: l.name, nameAr: l.nameAr, minShareholders: a.minShareholders ?? 1, maxShareholders: a.maxShareholders ?? null, corporateShareholders: a.corporateShareholders !== false };
+        const a = l.attributes as { minShareholders?: number; maxShareholders?: number; corporateShareholders?: boolean; description?: string };
+        return { id: l.id, code: l.code, name: l.name, nameAr: l.nameAr, minShareholders: a.minShareholders ?? 1, maxShareholders: a.maxShareholders ?? null, corporateShareholders: a.corporateShareholders !== false, description: a.description ?? null };
       }),
       addons: Object.values(fees).filter((f) => f.category === 'ADDON'),
       fees: Object.values(fees).filter((f) => f.category === 'FORMATION'),
@@ -134,24 +139,35 @@ export class FormationService implements OnModuleInit {
 
   // ------------------------------------------------------------ lookups and checks
 
-  private async lookups(app: FormationApplication, data: ApplicationData, extra: { activityIds?: string[]; countryIds?: string[]; fileIds?: string[]; names?: string[]; packageId?: string; legalFormId?: string; promoCode?: string } = {}): Promise<Lookups> {
+  /** Every name the company answers propose (English and Arabic), for the "already taken" check. */
+  private namesOf(data: ApplicationData): string[] {
+    const c = data.company;
+    if (!c) return [];
+    return [...(c.useReservedName ? [c.reservedName] : [...c.names, c.translatedName])].filter((x): x is string => !!x);
+  }
+
+  private async lookups(app: FormationApplication, data: ApplicationData, extra: { promoCode?: string } = {}): Promise<Lookups> {
     const today = await this.billing.today();
-    const packageId = extra.packageId ?? data.package?.packageId;
-    const legalFormId = extra.legalFormId ?? data.company?.legalFormId;
-    const countryIds = [...new Set([...(extra.countryIds ?? []), ...(data.people ?? []).map((p) => p.countryId).filter((x): x is string => !!x), ...(data.business?.countryIds ?? [])])];
-    const fileIds = [...new Set([...(extra.fileIds ?? []), ...fileIdsOf(data)])];
-    const names = extra.names ?? data.company?.names ?? [];
-    const [pkg, lf, acts, countries, files, taken, fees, promo] = await Promise.all([
+    const packageId = data.package?.packageId;
+    const legalFormId = data.package?.legalFormId;
+    const countryIds = countryIdsOf(data);
+    const fileIds = fileIdsOf(data);
+    const names = this.namesOf(data);
+    const [pkg, lf, acts, countries, files, taken, fees, promo, rules] = await Promise.all([
       packageId ? this.prisma.masterItem.findFirst({ where: { id: packageId, typeKey: 'package' } }) : null,
       legalFormId ? this.prisma.masterItem.findFirst({ where: { id: legalFormId, typeKey: 'legal_form' } }) : null,
-      this.prisma.masterItem.findMany({ where: { typeKey: 'activity', id: { in: extra.activityIds ?? data.activities?.activityIds ?? [] } } }),
+      this.prisma.masterItem.findMany({ where: { typeKey: 'activity', id: { in: data.activities?.activityIds ?? [] } } }),
       this.prisma.masterItem.findMany({ where: { typeKey: 'country', active: true, id: { in: countryIds } }, select: { id: true } }),
       this.prisma.fileObject.findMany({ where: { id: { in: fileIds }, OR: [{ customerId: app.customerId }, ...(app.requestId ? [{ requestId: app.requestId }] : [])] }, select: { id: true, mimeType: true } }),
       names.length
-        ? this.prisma.company.findMany({ where: { status: ACTIVE_COMPANY, id: app.companyId ? { not: app.companyId } : undefined, OR: names.map((n) => ({ name: { equals: n.trim(), mode: 'insensitive' as const } })) }, select: { name: true } })
+        ? this.prisma.company.findMany({
+          where: { status: ACTIVE_COMPANY, id: app.companyId ? { not: app.companyId } : undefined, OR: names.flatMap((n) => [{ name: { equals: n.trim(), mode: 'insensitive' as const } }, { nameAr: n.trim() }]) },
+          select: { name: true, nameAr: true },
+        })
         : [],
       this.billing.fees(),
       this.billing.promo(extra.promoCode ?? data.review?.promoCode),
+      this.rules.get(),
     ]);
     const pa = (pkg?.attributes ?? {}) as { visaQuota?: number; licenceType?: string };
     const la = (lf?.attributes ?? {}) as { minShareholders?: number; maxShareholders?: number; corporateShareholders?: boolean };
@@ -159,10 +175,11 @@ export class FormationService implements OnModuleInit {
       today,
       pkg: pkg ? { id: pkg.id, active: pkg.active, visaQuota: Number(pa.visaQuota ?? 0), licenceType: pa.licenceType } : null,
       legalForm: lf ? { id: lf.id, active: lf.active, minShareholders: la.minShareholders, maxShareholders: la.maxShareholders, corporateShareholders: la.corporateShareholders } : null,
-      activities: acts.map((a) => ({ id: a.id, active: a.active, licenceType: (a.attributes as { licenceType?: string }).licenceType })),
+      rules: rules.formation,
+      activities: acts.map((a) => ({ id: a.id, active: a.active, licenceType: (a.attributes as { licenceType?: string }).licenceType, notOnline: (a.attributes as { notOnline?: boolean }).notOnline === true })),
       countryIds: new Set(countries.map((c) => c.id)),
       files: new Map(files.map((f) => [f.id, { mimeType: f.mimeType }])),
-      takenNames: new Set(taken.map((t) => nameKey(t.name))),
+      takenNames: new Set(taken.flatMap((t) => [nameKey(t.name), ...(t.nameAr ? [nameKey(t.nameAr)] : [])])),
       addonCodes: new Set(Object.values(fees).filter((f) => f.category === 'ADDON').map((f) => f.code)),
       promoProblem: promo.problem,
     };
@@ -182,10 +199,7 @@ export class FormationService implements OnModuleInit {
     }
     const people = checkPeople(data.people ?? [], lk);
     if (Object.keys(people).length) {
-      for (const [k, v] of Object.entries(people)) {
-        const step: DataStep = k === 'manager' ? 'manager' : k === 'directors' ? 'directors' : k === 'ubo' || k.endsWith('throughKey') ? 'ubo' : 'shareholders';
-        (out[step] ??= {})[k] ??= v;
-      }
+      for (const [k, v] of Object.entries(people)) (out[peopleStepOf(k, data.people ?? [])] ??= {})[k] ??= v;
     }
     return out;
   }
@@ -199,9 +213,9 @@ export class FormationService implements OnModuleInit {
       type: app.type,
       pkg: pkg ? { name: pkg.name, price: Number(pa.price ?? 0), includedActivities: Number(pa.includedActivities ?? 3) } : null,
       activityCount: data.activities?.activityIds.length ?? 0,
-      establishmentCard: data.immigration?.establishmentCard ?? false,
+      establishmentCard: data.package?.establishmentCard ?? false,
       fees: fees as Record<string, FeeItem>,
-      addons: (data.addons?.codes ?? []).map((c) => fees[c]).filter((f): f is NonNullable<typeof f> => !!f && f.category === 'ADDON'),
+      addons: (data.package?.addonCodes ?? []).map((c) => fees[c]).filter((f): f is NonNullable<typeof f> => !!f && f.category === 'ADDON'),
     });
     return totals(lines, billing.vatRate, promo.promo, promo.problem);
   }
@@ -211,7 +225,14 @@ export class FormationService implements OnModuleInit {
   private async own(id: string, customer: AuthCustomer) {
     const app = await this.prisma.formationApplication.findUnique({ where: { id } });
     if (!app || app.customerId !== customer.id) throw new NotFoundException('Application not found');
-    return app;
+    return this.upgrade(app);
+  }
+
+  /** Moves the answers of an application saved by the earlier wizard into the current steps. */
+  private async upgrade(app: FormationApplication): Promise<FormationApplication> {
+    const up = upgradeData((app.data ?? {}) as Record<string, unknown>, app.type, app.completed);
+    if (!up) return app;
+    return this.prisma.formationApplication.update({ where: { id: app.id }, data: { data: up.data as unknown as Prisma.InputJsonValue, completed: up.completed } });
   }
 
   /** The application as the wizard sees it, with the live quote and what can be done next. */
@@ -241,7 +262,7 @@ export class FormationService implements OnModuleInit {
 
   async list(customer: AuthCustomer) {
     const apps = await this.prisma.formationApplication.findMany({ where: { customerId: customer.id, status: { not: 'CANCELLED' } }, orderBy: { updatedAt: 'desc' }, take: 50 });
-    return apps.map((a) => ({ id: a.id, type: a.type, status: a.status, completed: a.completed, name: (a.data as ApplicationData).company?.names[0] ?? null, companyId: a.companyId, requestId: a.requestId, updatedAt: a.updatedAt }));
+    return apps.map((a) => ({ id: a.id, type: a.type, status: a.status, completed: a.completed, name: (a.data as ApplicationData).company ? companyNames((a.data as ApplicationData).company!).name || null : null, companyId: a.companyId, requestId: a.requestId, updatedAt: a.updatedAt }));
   }
 
   async get(id: string, customer: AuthCustomer) {
@@ -268,17 +289,20 @@ export class FormationService implements OnModuleInit {
     if (parsed.value === undefined) throw new BadRequestException({ message: 'Some answers need attention', fieldErrors: parsed.errors });
     const data = { ...(app.data as ApplicationData) };
     const val = parsed.value as Record<string, unknown> | Person[];
-    const extra = Array.isArray(val)
-      ? { fileIds: fileIdsOf({ people: val }) }
-      : { activityIds: (val as { activityIds?: string[] }).activityIds, names: (val as { names?: string[] }).names, legalFormId: (val as { legalFormId?: string }).legalFormId, packageId: (val as { packageId?: string }).packageId, promoCode: step === 'review' ? (val as { promoCode?: string }).promoCode ?? '' : undefined, countryIds: (val as { countryIds?: string[] }).countryIds };
     const next = { ...data, [dataKeyOf(step)]: val } as ApplicationData;
-    const lk = await this.lookups(app, next, extra);
+    const lk = await this.lookups(app, next, { promoCode: step === 'review' ? (val as { promoCode?: string }).promoCode ?? '' : undefined });
     const errors = checkStep(step, val, next, lk);
     if (Object.keys(errors).length) throw new BadRequestException({ message: 'Some answers need attention', fieldErrors: errors });
-    // A new package can change the visa quota: ask the visa questions again.
     let completed = [...new Set([...app.completed, step])];
-    if (step === 'package' && data.package && data.package.packageId !== (val as { packageId: string }).packageId) completed = completed.filter((s) => !['activities', 'visas', 'immigration'].includes(s));
-    const saved = await this.prisma.formationApplication.update({ where: { id: app.id }, data: { data: next as unknown as Prisma.InputJsonValue, completed } });
+    let type = app.type;
+    if (step === 'package') {
+      const pkgVal = val as NonNullable<ApplicationData['package']>;
+      type = pkgVal.formationType as FormationType;
+      // Another package can need other activities; another company type other shareholders: check those steps again.
+      if (data.package && data.package.packageId !== pkgVal.packageId) completed = completed.filter((s) => s !== 'activities');
+      if (data.package && data.package.legalFormId !== pkgVal.legalFormId) completed = completed.filter((s) => s !== 'shareholders');
+    }
+    const saved = await this.prisma.formationApplication.update({ where: { id: app.id }, data: { data: next as unknown as Prisma.InputJsonValue, completed, type } });
     return this.view(saved);
   }
 
@@ -367,7 +391,8 @@ export class FormationService implements OnModuleInit {
           // Claim the application first so a second payment notification cannot submit it twice.
           const claimed = await tx.formationApplication.updateMany({ where: { id: app.id, status: 'AWAITING_PAYMENT' }, data: { status: 'SUBMITTED', submittedAt: new Date() } });
           if (!claimed.count) throw new ConflictException('This application was already submitted');
-          const company = await tx.company.create({ data: { tenantId: requireTenantId(), name: data.company!.names[0], proposedNames: data.company!.names, formationType: app.type, status: 'IN_FORMATION', ...(await this.companyFields(tx, data)) } });
+          const names = companyNames(data.company!);
+          const company = await tx.company.create({ data: { tenantId: requireTenantId(), name: names.name, proposedNames: names.proposed, formationType: app.type, status: 'IN_FORMATION', ...(await this.companyFields(tx, data)) } });
           companyId = company.id;
           await this.writePeopleAndActivities(tx, company.id, data);
           await tx.companyUser.create({ data: { tenantId: requireTenantId(), companyId: company.id, customerId: customer.id, role: 'OWNER' } });
@@ -403,7 +428,8 @@ export class FormationService implements OnModuleInit {
     const data = app.data as ApplicationData;
     let flush: () => Promise<void> = async () => undefined;
     await this.prisma.$transaction(async (tx) => {
-      await tx.company.update({ where: { id: app.companyId! }, data: { name: data.company!.names[0], proposedNames: data.company!.names, ...(await this.companyFields(tx, data)) } });
+      const names = companyNames(data.company!);
+      await tx.company.update({ where: { id: app.companyId! }, data: { name: names.name, proposedNames: names.proposed, ...(await this.companyFields(tx, data)) } });
       await tx.companyPerson.deleteMany({ where: { companyId: app.companyId! } });
       await tx.companyActivity.deleteMany({ where: { companyId: app.companyId! } });
       await this.writePeopleAndActivities(tx, app.companyId!, data);
@@ -419,13 +445,21 @@ export class FormationService implements OnModuleInit {
   }
 
   private async companyFields(tx: TenantTx, data: ApplicationData) {
-    const pkg = await tx.masterItem.findFirst({ where: { id: data.package!.packageId, typeKey: 'package' } });
+    const p = data.package!, c = data.company!, a = data.activities!;
+    const pkg = await tx.masterItem.findFirst({ where: { id: p.packageId, typeKey: 'package' } });
     const pa = (pkg?.attributes ?? {}) as { visaQuota?: number; licenceType?: string };
     return {
-      nameAr: data.company!.nameAr || null, legalFormId: data.company!.legalFormId, packageId: data.package!.packageId, licenceType: pa.licenceType ?? null,
-      shareCapital: data.company!.shareCapital, shareCount: data.company!.shareCount, visaQuota: Number(pa.visaQuota ?? 0), visasRequested: data.visas?.visasRequested ?? 0,
-      establishmentCard: data.immigration?.establishmentCard ?? false, officeType: data.office!.officeType, email: data.office!.email, phone: data.office!.phone, address: data.office!.address || null,
-      details: { business: data.business, addons: data.addons?.codes ?? [], primaryActivityId: data.activities?.primaryActivityId } as Prisma.InputJsonValue,
+      nameAr: companyNames(c).nameAr, legalFormId: p.legalFormId, packageId: p.packageId, licenceType: pa.licenceType ?? null,
+      shareCapital: c.shareCapital, shareCount: c.shareCount, visaQuota: Number(pa.visaQuota ?? 0), visasRequested: p.visasRequested,
+      establishmentCard: p.establishmentCard, officeType: c.officeType, email: c.email, phone: c.phone, address: c.address || null,
+      details: {
+        business: { description: a.description, turnover: a.turnover, sourceOfFunds: a.sourceOfFunds, countryIds: a.countryIds, website: a.website },
+        addons: p.addonCodes, primaryActivityId: a.primaryActivityId, activityMethod: a.method,
+        naming: c.useReservedName
+          ? { reserved: true, reservedName: c.reservedName, reservationFileId: c.reservationFileId }
+          : { reserved: false, language: c.language, names: c.names, translation: c.translation, translatedName: c.translatedName },
+        remarks: data.remarks?.hasRemarks ? data.remarks.text ?? null : null,
+      } as Prisma.InputJsonValue,
     };
   }
 
@@ -437,16 +471,49 @@ export class FormationService implements OnModuleInit {
         tenantId, companyId, roles: p.roles, kind: p.kind, firstName: p.firstName ?? null, lastName: p.lastName ?? null, corporateName: p.corporateName ?? null,
         countryId: p.countryId ?? null, dateOfBirth: d(p.dateOfBirth), passportNumber: p.passportNumber ?? null, passportExpiry: d(p.passportExpiry), registrationNumber: p.registrationNumber ?? null,
         email: p.email ?? null, phone: p.phone ?? null, sharePercent: p.roles.includes('SHAREHOLDER') ? p.sharePercent ?? null : null, sortOrder: i,
-        details: { key: p.key, throughKey: p.throughKey, passportFileId: p.passportFileId, photoFileId: p.photoFileId, coiFileId: p.coiFileId },
+        details: {
+          key: p.key, throughKey: p.throughKey, passportFileId: p.passportFileId, passportSpecialFileId: p.passportSpecialFileId, photoFileId: p.photoFileId, coiFileId: p.coiFileId,
+          fullNameAr: p.fullNameAr, placeOfBirthId: p.placeOfBirthId, passportCountryId: p.passportCountryId, passportIssuePlace: p.passportIssuePlace, passportIssueDate: p.passportIssueDate,
+          address: p.address, addressCountryId: p.addressCountryId, city: p.city, visitedUae: p.visitedUae, hasResidenceVisa: p.hasResidenceVisa, insideUae: p.insideUae,
+        },
       })),
     });
     await tx.companyActivity.createMany({ data: (data.activities?.activityIds ?? []).map((a) => ({ tenantId, companyId, activityId: a, isPrimary: a === data.activities!.primaryActivityId })) });
   }
 
   /** Name availability check while typing (not a reservation). */
-  async checkName(name: string) {
-    const taken = await this.prisma.company.findFirst({ where: { status: ACTIVE_COMPANY, name: { equals: name.trim(), mode: 'insensitive' } }, select: { id: true } });
-    const problem = nameProblem(name.trim(), taken ? new Set([nameKey(name)]) : undefined);
-    return { name: name.trim(), available: !problem, problem };
+  async checkName(name: string, language: 'EN' | 'AR' = 'EN') {
+    const n = name.trim();
+    const taken = await this.prisma.company.findFirst({ where: { status: ACTIVE_COMPANY, OR: [{ name: { equals: n, mode: 'insensitive' } }, { nameAr: n }] }, select: { id: true } });
+    const set = taken ? new Set([nameKey(n)]) : undefined;
+    const problem = language === 'AR' ? arabicNameProblem(n, set) : nameProblem(n, set);
+    return { name: n, available: !problem, problem };
+  }
+
+  /**
+   * People already on the customer's own companies, for "Existing user? Yes": their details fill in the form
+   * so the customer does not type them again. Only companies the customer belongs to are searched. Documents
+   * are not carried over: the customer uploads current copies.
+   */
+  async knownPeople(customer: AuthCustomer) {
+    const ms = await this.prisma.companyUser.findMany({ where: { customerId: customer.id }, select: { companyId: true } });
+    const rows = await this.prisma.companyPerson.findMany({ where: { companyId: { in: ms.map((m) => m.companyId) } }, orderBy: { id: 'desc' }, take: 200 });
+    const ymd = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : undefined);
+    const seen = new Set<string>();
+    const out: Omit<Person, 'key' | 'roles' | 'sharePercent' | 'throughKey'>[] = [];
+    for (const r of rows) {
+      const id = (r.kind === 'CORPORATE' ? `c:${r.registrationNumber ?? r.corporateName}` : `i:${r.passportNumber ?? r.email}`).toLowerCase();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const d = (r.details ?? {}) as Partial<Person>;
+      out.push({
+        kind: r.kind as Person['kind'], firstName: r.firstName ?? undefined, lastName: r.lastName ?? undefined, corporateName: r.corporateName ?? undefined, countryId: r.countryId ?? undefined,
+        dateOfBirth: ymd(r.dateOfBirth), passportNumber: r.passportNumber ?? undefined, passportExpiry: ymd(r.passportExpiry), registrationNumber: r.registrationNumber ?? undefined,
+        email: r.email ?? undefined, phone: r.phone ?? undefined, fullNameAr: d.fullNameAr, placeOfBirthId: d.placeOfBirthId, passportCountryId: d.passportCountryId,
+        passportIssuePlace: d.passportIssuePlace, passportIssueDate: d.passportIssueDate, address: d.address, addressCountryId: d.addressCountryId, city: d.city,
+        visitedUae: d.visitedUae, hasResidenceVisa: d.hasResidenceVisa, insideUae: d.insideUae,
+      });
+    }
+    return out;
   }
 }

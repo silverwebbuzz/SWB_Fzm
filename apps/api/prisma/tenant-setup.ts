@@ -1,6 +1,7 @@
 /* Idempotent per-tenant setup shared by the seed and the create-tenant script. Uses an unscoped client, so every write names its tenant. */
 import { Prisma, PrismaClient } from '@prisma/client';
 import { PERMISSION_CATALOG, SUPER_ADMIN_ROLE } from '../src/auth/permissions';
+import { DIAL_CODES } from '../src/masters/dial-codes';
 import { sampleItems, SYSTEM_MASTER_TYPES } from '../src/masters/system-types';
 import { DEFAULT_CALENDAR } from '../src/tenants/calendar';
 import { seedFormation } from './formation-seed';
@@ -209,6 +210,13 @@ export async function setupTenant(prisma: PrismaClient, input: TenantInput) {
     for (const item of samples[t.key] ?? []) {
       await prisma.masterItem.create({ data: { tenantId, typeKey: t.key, code: item.code, name: item.name, nameAr: item.nameAr, attributes: await resolveRefs(prisma, tenantId, item.attributes), sortOrder: i++ } });
     }
+  }
+
+  // Countries added before dial codes existed: fill the code where it is still empty (an admin's own value is kept).
+  for (const c of await prisma.masterItem.findMany({ where: { tenantId, typeKey: 'country' }, select: { id: true, code: true, attributes: true } })) {
+    const attrs = (c.attributes ?? {}) as Record<string, unknown>;
+    const dial = c.code ? DIAL_CODES[c.code] : undefined;
+    if (dial && !attrs.dialCode) await prisma.masterItem.update({ where: { id: c.id }, data: { attributes: { ...attrs, dialCode: dial } as Prisma.InputJsonValue } });
   }
 
   // A sample document group (not linked to a service).

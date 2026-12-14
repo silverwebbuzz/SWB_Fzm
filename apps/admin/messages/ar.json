@@ -1300,7 +1300,30 @@
       "LOW": "مخاطر منخفضة",
       "MEDIUM": "مخاطر متوسطة",
       "HIGH": "مخاطر عالية"
-    }
+    },
+    "reservedName": "الاسم المحجوز",
+    "reservationFile": "مستند الحجز",
+    "naming": "لغة الاسم",
+    "namingValue": "{language} · {translation}",
+    "nameLanguage": {
+      "EN": "الإنجليزية أولًا",
+      "AR": "العربية أولًا"
+    },
+    "nameTranslation": {
+      "DIRECT": "ترجمة مباشرة",
+      "PHONETIC": "نطق صوتي",
+      "OWN": "ترجمة مقدم الطلب"
+    },
+    "bornIn": "مكان الميلاد {place}",
+    "passportIssued": "صدر في {place} بتاريخ {date}",
+    "passportSpecialFile": "الصفحة الخاصة بجواز السفر",
+    "remarks": "ملاحظات إضافية",
+    "visitedYes": "زار الإمارات من قبل",
+    "visitedNo": "لم يزر الإمارات",
+    "visaYes": "يحمل إقامة إماراتية",
+    "visaNo": "لا يحمل إقامة إماراتية",
+    "insideYes": "داخل الإمارات حاليًا",
+    "insideNo": "خارج الإمارات حاليًا"
   },
   "backoffice": {
     "error": "حدث خطأ. حاول مرة أخرى.",
@@ -1464,6 +1487,36 @@
     "inspectionsModeHint": "التفتيش الكامل والمخالفات تأتي مع الامتثال (المرحلة 7).",
     "inspectionMode": {
       "REQUEST_ONLY": "بدء التفتيش يفتح طلب تفتيش"
-    }
+    },
+    "formationTitle": "تأسيس الشركات",
+    "formationHint": "ما تسأله بوابة العملاء عند تأسيس شركة جديدة.",
+    "formationTypes": "أنواع التأسيس المتاحة",
+    "formationTypesHint": "تظهر في الخطوة الأولى من معالج التأسيس.",
+    "formationType": {
+      "STANDARD": "تأسيس عادي",
+      "FAWRI": "تأسيس سريع (فوري)",
+      "REDOMICILIATION": "نقل التسجيل"
+    },
+    "preferredNames": "عدد الأسماء المقترحة",
+    "preferredNamesHint": "من 1 إلى 3 حسب الأفضلية.",
+    "maxActivities": "أقصى عدد للأنشطة في الطلب",
+    "translationMethods": "طرق ترجمة اسم الشركة",
+    "translationMethodsHint": "يختار العميل واحدة منها.",
+    "translation": {
+      "DIRECT": "ترجمة مباشرة",
+      "PHONETIC": "نطق صوتي",
+      "OWN": "يقدم العميل ترجمته"
+    },
+    "allowReservedName": "يمكن للعملاء استخدام اسم محجوز",
+    "allowReservedNameHint": "يكتب الاسم المحجوز ويرفع مستند حجز الاسم.",
+    "guidedActivitySelection": "مساعدة العملاء في اختيار الأنشطة",
+    "guidedActivitySelectionHint": "يتيح تصفح الأنشطة حسب القطاع إلى جانب البحث.",
+    "passportSpecialPageRequired": "الصفحة الخاصة بجواز السفر مطلوبة",
+    "passportSpecialPageRequiredHint": "يرفع كل شخص الصفحة الخاصة (الملاحظات) من جواز سفره أيضًا.",
+    "immigrationQuestions": "طرح أسئلة الهجرة",
+    "immigrationQuestionsHint": "هل زار كل شخص الإمارات، وهل يحمل إقامة إماراتية، وهل هو داخل الإمارات حاليًا.",
+    "termsText": "الشروط والأحكام",
+    "termsTextHint": "يوافق عليها العميل قبل مراجعة الطلب. اترك سطرًا فارغًا بين الفقرات.",
+    "termsTextAr": "الشروط والأحكام بالعربية"
   }
 }

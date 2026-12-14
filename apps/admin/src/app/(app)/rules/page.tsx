@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox, Skeleton, Switch } from '@/components/ui/controls';
 import { ConfirmDialog } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { Input, Textarea } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api, ApiError } from '@/lib/api';
 import type { BusinessRules } from '@/lib/types';
@@ -152,6 +152,30 @@ export default function RulesPage() {
             </Field>
             <Field label={t('inspectionsMode')} hint={t('inspectionsModeHint')} className="md:col-span-2">
               <Input value={t('inspectionMode.REQUEST_ONLY')} disabled />
+            </Field>
+          </CardContent>
+        </Card>
+
+        <Card className="lg:col-span-2">
+          <CardHeader><CardTitle>{t('formationTitle')}</CardTitle><CardDescription>{t('formationHint')}</CardDescription></CardHeader>
+          <CardContent className="grid gap-4 md:grid-cols-2">
+            <Checks label={t('formationTypes')} hint={t('formationTypesHint')} options={o.formationTypes} value={v.formation.formationTypes} onChange={(x) => set('formation', { formationTypes: x })} labelOf={(k) => t(`formationType.${k}`)} />
+            <Field label={t('preferredNames')} htmlFor="r-names" hint={`${t('preferredNamesHint')} ${def(d.formation.preferredNames)}`}>
+              <Input id="r-names" type="number" min={1} max={3} value={v.formation.preferredNames} onChange={(e) => set('formation', { preferredNames: num(e.target.value) })} />
+            </Field>
+            <Field label={t('maxActivities')} htmlFor="r-acts" hint={def(d.formation.maxActivities)}>
+              <Input id="r-acts" type="number" min={1} max={30} value={v.formation.maxActivities} onChange={(e) => set('formation', { maxActivities: num(e.target.value) })} />
+            </Field>
+            <Checks label={t('translationMethods')} hint={t('translationMethodsHint')} options={o.nameTranslations} value={v.formation.translationMethods} onChange={(x) => set('formation', { translationMethods: x })} labelOf={(k) => t(`translation.${k}`)} />
+            <Toggle id="r-reserved" label={t('allowReservedName')} hint={t('allowReservedNameHint')} checked={v.formation.allowReservedName} onChange={(x) => set('formation', { allowReservedName: x })} />
+            <Toggle id="r-guided" label={t('guidedActivitySelection')} hint={t('guidedActivitySelectionHint')} checked={v.formation.guidedActivitySelection} onChange={(x) => set('formation', { guidedActivitySelection: x })} />
+            <Toggle id="r-special" label={t('passportSpecialPageRequired')} hint={t('passportSpecialPageRequiredHint')} checked={v.formation.passportSpecialPageRequired} onChange={(x) => set('formation', { passportSpecialPageRequired: x })} />
+            <Toggle id="r-imm" label={t('immigrationQuestions')} hint={t('immigrationQuestionsHint')} checked={v.formation.immigrationQuestions} onChange={(x) => set('formation', { immigrationQuestions: x })} />
+            <Field label={t('termsText')} htmlFor="r-terms" hint={t('termsTextHint')} className="md:col-span-2">
+              <Textarea id="r-terms" rows={8} value={v.formation.termsText} onChange={(e) => set('formation', { termsText: e.target.value })} />
+            </Field>
+            <Field label={t('termsTextAr')} htmlFor="r-terms-ar" className="md:col-span-2">
+              <Textarea id="r-terms-ar" dir="rtl" rows={8} value={v.formation.termsTextAr} onChange={(e) => set('formation', { termsTextAr: e.target.value })} />
             </Field>
           </CardContent>
         </Card>

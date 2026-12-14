@@ -1,91 +1,162 @@
 'use client';
 import { useQuery } from '@tanstack/react-query';
-import { Check, X } from 'lucide-react';
-import { useLocale, useTranslations } from 'next-intl';
+import { Check, Languages, X } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Field } from '@/components/common/field';
-import { Input } from '@/components/ui/input';
-import { NativeSelect } from '@/components/ui/native-select';
+import { FileInput } from '@/components/common/file-input';
+import { Input, Textarea } from '@/components/ui/input';
 import { api, qs } from '@/lib/api';
-import { localName, useFormat } from '@/lib/format';
+import { useFormat } from '@/lib/format';
+import type { NameTranslation, OfficeType } from '@/lib/types';
+import { OFFICE_TYPES } from '@/lib/types';
 import { useDebounced } from '@/lib/use-debounce';
 import { useWizard } from '../context';
 import { Fields, StepErrors, StepFooter } from '../step-footer';
+import { ChoiceCards, InfoNote, Section, YesNo } from '../ui';
 
 /** Live check of one proposed name (format, restricted words, taken). */
-function NameCheck({ name }: { name: string }) {
+function NameCheck({ name, language }: { name: string; language: 'EN' | 'AR' }) {
   const t = useTranslations('wizard.company');
   const term = useDebounced(name.trim(), 500);
-  const q = useQuery({ queryKey: ['name-check', term], queryFn: () => api<{ available: boolean; problem: string | null }>(`/portal/names/check${qs({ name: term })}`), enabled: term.length >= 3, staleTime: 60_000 });
+  const q = useQuery({ queryKey: ['name-check', language, term], queryFn: () => api<{ available: boolean; problem: string | null }>(`/portal/names/check${qs({ name: term, language })}`), enabled: term.length >= 3, staleTime: 60_000 });
   if (term.length < 3 || !q.data) return null;
   return q.data.available
     ? <p className="mt-1.5 flex items-center gap-1 text-xs"><Check className="size-3.5" />{t('available')}</p>
-    : <p className="mt-1.5 flex items-center gap-1 text-xs font-semibold"><X className="size-3.5" />{q.data.problem}</p>;
+    : <p className="mt-1.5 flex items-center gap-1 text-xs font-semibold text-destructive"><X className="size-3.5" />{q.data.problem}</p>;
 }
 
+/** Step 3: the company's name (reserved, or preferred names with a translation), share capital and office. */
 export function CompanyStep() {
   const t = useTranslations('wizard.company');
+  const to = useTranslations('wizard.office');
   const w = useWizard();
-  const locale = useLocale();
   const { aed } = useFormat();
+  const rules = w.catalog.rules;
   const c = w.app.data.company;
-  const [names, setNames] = useState<string[]>([c?.names[0] ?? '', c?.names[1] ?? '', c?.names[2] ?? '']);
-  const [nameAr, setNameAr] = useState(c?.nameAr ?? '');
-  const [legalFormId, setLegalFormId] = useState(c?.legalFormId ?? '');
+  const count = rules.preferredNames;
+  const [reserved, setReserved] = useState<boolean | undefined>(rules.allowReservedName ? c?.useReservedName : false);
+  const [reservedName, setReservedName] = useState(c?.reservedName ?? '');
+  const [reservationFileId, setReservationFileId] = useState(c?.reservationFileId);
+  const [language, setLanguage] = useState<'EN' | 'AR' | undefined>(c?.language);
+  const [names, setNames] = useState<string[]>(Array.from({ length: count }, (_, i) => c?.names[i] ?? ''));
+  const [translation, setTranslation] = useState<NameTranslation | undefined>(c?.translation && rules.translationMethods.includes(c.translation) ? c.translation : undefined);
+  const [translatedName, setTranslatedName] = useState(c?.translatedName ?? '');
   const [capital, setCapital] = useState(String(c?.shareCapital ?? 10000));
-  const [count, setCount] = useState(String(c?.shareCount ?? 10));
-  const lf = w.catalog.legalForms.find((l) => l.id === legalFormId);
-  const cap = Number(capital), cnt = Number(count);
+  const [shares, setShares] = useState(String(c?.shareCount ?? 10));
+  const [officeType, setOfficeType] = useState<OfficeType | undefined>(c?.officeType);
+  const [email, setEmail] = useState(c?.email ?? '');
+  const [phone, setPhone] = useState(c?.phone ?? '');
+  const [address, setAddress] = useState(c?.address ?? '');
+  const cap = Number(capital), cnt = Number(shares);
   const shareValue = cap > 0 && cnt > 0 && cap % cnt === 0 ? cap / cnt : null;
   const e = w.errors;
+  const ar = language === 'AR';
+  let n = 1;
 
   const submit = (exit: boolean) => void w.save({
-    names: names.map((n) => n.trim()).filter(Boolean),
-    nameAr: nameAr.trim() || undefined,
-    legalFormId,
-    shareCapital: Number.isFinite(cap) ? cap : 0,
-    shareCount: Number.isFinite(cnt) ? cnt : 0,
+    useReservedName: reserved ?? undefined,
+    reservedName: reserved ? reservedName.trim() || undefined : undefined,
+    reservationFileId: reserved ? reservationFileId : undefined,
+    language: reserved ? undefined : language,
+    names: reserved ? [] : names.map((x) => x.trim()),
+    translation: reserved ? undefined : translation,
+    translatedName: !reserved && translation === 'OWN' ? translatedName.trim() || undefined : undefined,
+    shareCapital: Number.isFinite(cap) ? cap : 0, shareCount: Number.isFinite(cnt) ? cnt : 0,
+    officeType, email: email.trim(), phone: phone.trim(), address: address.trim() || undefined,
   }, { exit });
 
   return (
     <form onSubmit={(ev) => ev.preventDefault()}>
       <StepErrors keys={['_']} />
-      <Fields>
-        <div className="space-y-4 rounded-xl border p-5">
-          <p className="text-sm text-muted-foreground">{t('namesHint')}</p>
-          {names.map((n, i) => (
-            <Field key={i} label={t('name', { n: i + 1 })} htmlFor={`name-${i}`} error={e[`names.${i}`]} hint={i === 0 ? t('nameRequired') : t('nameOptional')}>
-              <Input id={`name-${i}`} value={n} maxLength={100} aria-invalid={!!e[`names.${i}`]} onChange={(ev) => setNames(names.map((x, j) => (j === i ? ev.target.value : x)))} />
-              {!e[`names.${i}`] ? <NameCheck name={n} /> : null}
-            </Field>
-          ))}
-          <Field label={t('nameAr')} htmlFor="name-ar" error={e.nameAr} hint={t('nameArHint')}>
-            <Input id="name-ar" dir="rtl" value={nameAr} maxLength={120} onChange={(ev) => setNameAr(ev.target.value)} />
-          </Field>
-        </div>
-        <Field label={t('legalForm')} htmlFor="legal-form" error={e.legalFormId}>
-          <NativeSelect id="legal-form" value={legalFormId} aria-invalid={!!e.legalFormId} onChange={(ev) => setLegalFormId(ev.target.value)}>
-            <option value="">{t('choose')}</option>
-            {w.catalog.legalForms.map((l) => <option key={l.id} value={l.id}>{localName(locale, l)}</option>)}
-          </NativeSelect>
-        </Field>
-        {lf ? (
-          <p className="-mt-2 text-xs text-muted-foreground">
-            {lf.maxShareholders ? t('shareholdersRange', { min: lf.minShareholders, max: lf.maxShareholders }) : t('shareholdersMin', { min: lf.minShareholders })}
-            {!lf.corporateShareholders ? ` · ${t('noCorporate')}` : ''}
-          </p>
+      <Fields className="min-w-0 space-y-8">
+        {rules.allowReservedName ? (
+          <Section n={n++} title={t('reservedQuestion')} error={e.useReservedName}>
+            <YesNo label={t('reservedQuestion')} value={reserved} onChange={setReserved} invalid={!!e.useReservedName} />
+            <InfoNote>{t('reservedNote')}</InfoNote>
+          </Section>
         ) : null}
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label={t('capital')} htmlFor="capital" error={e.shareCapital}>
-            <Input id="capital" type="number" inputMode="numeric" min={1000} step={1} value={capital} aria-invalid={!!e.shareCapital} onChange={(ev) => setCapital(ev.target.value)} />
+
+        {reserved ? (
+          <Section n={n++} title={t('reservedTitle')}>
+            <Field label={t('reservedName')} htmlFor="reserved-name" error={e.reservedName} className="max-w-xl">
+              <Input id="reserved-name" value={reservedName} maxLength={100} aria-invalid={!!e.reservedName} onChange={(ev) => setReservedName(ev.target.value)} />
+              {!e.reservedName ? <NameCheck name={reservedName} language="EN" /> : null}
+            </Field>
+            <Field label={t('reservationFile')} htmlFor="reservation-file" error={e.reservationFileId} hint={t('reservationFileHint')} className="max-w-xl">
+              <FileInput id="reservation-file" value={reservationFileId} invalid={!!e.reservationFileId} onChange={setReservationFileId} />
+            </Field>
+          </Section>
+        ) : reserved === false ? (
+          <>
+            <Section n={n++} title={t('languageTitle')} error={e.language}>
+              <ChoiceCards
+                label={t('languageTitle')} value={language} onChange={setLanguage} columns={4} invalid={!!e.language}
+                options={(['EN', 'AR'] as const).map((l) => ({ value: l, title: t(`language.${l}`), icon: <Languages className="size-5" /> }))}
+              />
+              <InfoNote>{t('namesNote', { count })}</InfoNote>
+            </Section>
+
+            {language ? (
+              <Section n={n++} title={t('namesTitle', { language: t(`language.${language}`) })}>
+                <div className="max-w-xl space-y-4">
+                  {names.map((x, i) => (
+                    <Field key={i} label={t('name', { n: i + 1 })} htmlFor={`name-${i}`} error={e[`names.${i}`]}>
+                      <Input id={`name-${i}`} dir={ar ? 'rtl' : 'ltr'} value={x} maxLength={100} aria-invalid={!!e[`names.${i}`]} onChange={(ev) => setNames(names.map((y, j) => (j === i ? ev.target.value : y)))} />
+                      {!e[`names.${i}`] ? <NameCheck name={x} language={language} /> : null}
+                    </Field>
+                  ))}
+                </div>
+              </Section>
+            ) : null}
+
+            {language ? (
+              <Section n={n++} title={t('translationTitle')} hint={t('translationHint', { language: t(`language.${ar ? 'EN' : 'AR'}`) })} error={e.translation}>
+                <ChoiceCards
+                  label={t('translationTitle')} value={translation} onChange={setTranslation} invalid={!!e.translation}
+                  options={rules.translationMethods.map((m) => ({ value: m, title: t(`translation.${m}.title`), body: t(`translation.${m}.body`) }))}
+                />
+                {translation === 'OWN' ? (
+                  <Field label={t('translatedName', { language: t(`language.${ar ? 'EN' : 'AR'}`) })} htmlFor="translated" error={e.translatedName} className="max-w-xl">
+                    <Input id="translated" dir={ar ? 'ltr' : 'rtl'} value={translatedName} maxLength={120} aria-invalid={!!e.translatedName} onChange={(ev) => setTranslatedName(ev.target.value)} />
+                  </Field>
+                ) : null}
+              </Section>
+            ) : null}
+          </>
+        ) : null}
+
+        <Section n={n++} title={t('capitalTitle')} hint={t('capitalHint')}>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label={t('capital')} htmlFor="capital" error={e.shareCapital}>
+              <Input id="capital" type="number" inputMode="numeric" min={1000} step={1} value={capital} aria-invalid={!!e.shareCapital} onChange={(ev) => setCapital(ev.target.value)} />
+            </Field>
+            <Field label={t('count')} htmlFor="count" error={e.shareCount}>
+              <Input id="count" type="number" inputMode="numeric" min={1} step={1} value={shares} aria-invalid={!!e.shareCount} onChange={(ev) => setShares(ev.target.value)} />
+            </Field>
+            <Field label={t('value')}>
+              <p className="flex h-9 items-center text-sm tabular-nums">{shareValue !== null ? aed(shareValue) : t('valueUneven')}</p>
+            </Field>
+          </div>
+        </Section>
+
+        <Section n={n++} title={to('title')} hint={to('hint')} error={e.officeType && to('chooseType')}>
+          <ChoiceCards
+            label={to('type')} value={officeType} onChange={setOfficeType} invalid={!!e.officeType}
+            options={OFFICE_TYPES.map((k) => ({ value: k, title: to(`types.${k}.title`), body: to(`types.${k}.body`) }))}
+          />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={to('email')} htmlFor="o-email" error={e.email}>
+              <Input id="o-email" type="email" autoComplete="email" value={email} aria-invalid={!!e.email} onChange={(ev) => setEmail(ev.target.value)} />
+            </Field>
+            <Field label={to('phone')} htmlFor="o-phone" error={e.phone}>
+              <Input id="o-phone" type="tel" autoComplete="tel" value={phone} placeholder="+971 50 000 0000" aria-invalid={!!e.phone} onChange={(ev) => setPhone(ev.target.value)} />
+            </Field>
+          </div>
+          <Field label={to('address')} htmlFor="o-address" error={e.address} hint={to('addressHint')}>
+            <Textarea id="o-address" value={address} maxLength={300} onChange={(ev) => setAddress(ev.target.value)} />
           </Field>
-          <Field label={t('count')} htmlFor="count" error={e.shareCount}>
-            <Input id="count" type="number" inputMode="numeric" min={1} step={1} value={count} aria-invalid={!!e.shareCount} onChange={(ev) => setCount(ev.target.value)} />
-          </Field>
-          <Field label={t('value')}>
-            <p className="flex h-9 items-center text-sm tabular-nums">{shareValue !== null ? aed(shareValue) : t('valueUneven')}</p>
-          </Field>
-        </div>
+        </Section>
       </Fields>
       <StepFooter onSave={submit} />
     </form>

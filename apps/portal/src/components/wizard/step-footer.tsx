@@ -43,7 +43,7 @@ export function StepErrors({ keys }: { keys?: string[] }) {
   const entries = Object.entries(w.errors).filter(([k]) => (keys ? keys.includes(k) : true));
   if (!entries.length) return null;
   return (
-    <div role="alert" className="mb-6 rounded-lg border-2 border-foreground px-4 py-3 text-sm">
+    <div role="alert" className="mb-6 rounded-lg border-2 border-destructive px-4 py-3 text-sm text-destructive">
       <ul className="list-disc space-y-1 ps-4">
         {entries.map(([k, m]) => <li key={k} className="font-medium">{m}</li>)}
       </ul>

@@ -33,7 +33,14 @@ export function CompanySummary({ c, link }: { c: CompanyDetail; link?: boolean }
         <Badge variant="outline">{t(`formationType.${c.formationType}`)}</Badge>
       </div>
       <dl className="grid grid-cols-[160px_1fr] gap-x-4 gap-y-1.5">
-        <Row k={t('proposedNames')} v={<ol className="list-decimal ps-4">{c.proposedNames.map((n) => <li key={n}>{n}</li>)}</ol>} />
+        {c.naming?.reserved ? (
+          <Row k={t('reservedName')} v={<span className="flex flex-wrap items-center gap-3">{c.naming.reservedName}<FileLink f={c.naming.reservationFile ?? null} label={t('reservationFile')} /></span>} />
+        ) : (
+          <Row k={t('proposedNames')} v={<ol className="list-decimal ps-4">{c.proposedNames.map((n) => <li key={n} dir="auto">{n}</li>)}</ol>} />
+        )}
+        {c.naming && !c.naming.reserved ? (
+          <Row k={t('naming')} v={t('namingValue', { language: t(`nameLanguage.${c.naming.language ?? 'EN'}`), translation: t(`nameTranslation.${c.naming.translation ?? 'DIRECT'}`) })} />
+        ) : null}
         {c.nameAr ? <Row k={t('nameAr')} v={<span dir="rtl">{c.nameAr}</span>} /> : null}
         <Row k={t('legalForm')} v={c.legalForm} />
         <Row k={t('package')} v={c.package} />
@@ -67,14 +74,24 @@ export function CompanySummary({ c, link }: { c: CompanyDetail; link?: boolean }
                 {p.roles.map((r) => <Badge key={r} variant="outline">{t(`role.${r}`)}</Badge>)}
                 {p.sharePercent ? <span className="text-xs">{p.sharePercent}%</span> : null}
               </div>
+              {p.details?.fullNameAr ? <p className="mt-0.5 text-xs" dir="rtl">{p.details.fullNameAr}</p> : null}
               <p className="mt-1 text-xs text-muted-foreground">
                 {[p.country, p.kind === 'INDIVIDUAL' && p.dateOfBirth ? t('born', { date: date(p.dateOfBirth) }) : null,
+                  p.placeOfBirth ? t('bornIn', { place: p.placeOfBirth }) : null,
                   p.passportNumber ? t('passport', { number: p.passportNumber, expiry: p.passportExpiry ? date(p.passportExpiry) : '' }) : null,
+                  p.passportCountry || p.details?.passportIssuePlace ? t('passportIssued', { place: [p.details?.passportIssuePlace, p.passportCountry].filter(Boolean).join(', '), date: p.details?.passportIssueDate ? date(p.details.passportIssueDate) : '—' }) : null,
                   p.registrationNumber ? t('registration', { number: p.registrationNumber }) : null,
-                  p.through ? t('through', { name: p.through }) : null, p.email].filter(Boolean).join(' · ')}
+                  p.through ? t('through', { name: p.through }) : null, p.email, p.phone].filter(Boolean).join(' · ')}
               </p>
+              {p.details?.address ? <p className="mt-0.5 text-xs text-muted-foreground">{[p.details.address, p.details.city, p.addressCountry].filter(Boolean).join(', ')}</p> : null}
+              {p.kind === 'INDIVIDUAL' && p.details?.visitedUae !== undefined ? (
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {[t(p.details.visitedUae ? 'visitedYes' : 'visitedNo'), t(p.details.hasResidenceVisa ? 'visaYes' : 'visaNo'), t(p.details.insideUae ? 'insideYes' : 'insideNo')].join(' · ')}
+                </p>
+              ) : null}
               <div className="mt-1 flex flex-wrap gap-3 text-xs">
                 <FileLink f={p.files.passport} label={t('passportFile')} />
+                <FileLink f={p.files.passportSpecial ?? null} label={t('passportSpecialFile')} />
                 <FileLink f={p.files.photo} label={t('photoFile')} />
                 <FileLink f={p.files.coi} label={t('coiFile')} />
               </div>
@@ -82,6 +99,13 @@ export function CompanySummary({ c, link }: { c: CompanyDetail; link?: boolean }
           ))}
         </ul>
       </div>
+
+      {c.remarks ? (
+        <div>
+          <p className="mb-2 font-semibold">{t('remarks')}</p>
+          <p className="whitespace-pre-wrap">{c.remarks}</p>
+        </div>
+      ) : null}
 
       {b ? (
         <div>

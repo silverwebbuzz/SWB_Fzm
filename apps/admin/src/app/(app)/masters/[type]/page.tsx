@@ -152,9 +152,9 @@ function ImportDialog({ type, open, onOpenChange }: { type: MasterType; open: bo
           </label>
           {run.isPending ? <Skeleton className="h-16 w-full" /> : result ? (
             <div className="space-y-2 rounded-lg border p-4 text-sm">
-              <p className="font-medium">{result.errors.length ? t('checkFailed', { n: result.errors.length }) : t('checkPassed', { created: result.created, updated: result.updated })}</p>
+              <p className={result.errors.length ? 'font-medium text-destructive' : 'font-medium'}>{result.errors.length ? t('checkFailed', { n: result.errors.length }) : t('checkPassed', { created: result.created, updated: result.updated })}</p>
               {result.errors.length ? (
-                <ul className="max-h-48 space-y-1 overflow-y-auto text-xs">
+                <ul className="max-h-48 space-y-1 overflow-y-auto text-xs text-destructive">
                   {result.errors.slice(0, 100).map((e, i) => <li key={i}><span className="font-mono">{t('row', { n: e.row })}</span> · {e.message}</li>)}
                 </ul>
               ) : null}

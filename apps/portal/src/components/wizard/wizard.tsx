@@ -13,19 +13,19 @@ import { buttonVariants } from '@/components/ui/button';
 import { api, ApiError } from '@/lib/api';
 import type { Application, Catalog, Country, StepKey } from '@/lib/types';
 import { STEPS } from '@/lib/types';
+import { useFormat } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { WizardProvider, type WizardContext } from './context';
 import { ActivitiesStep } from './steps/activities';
-import { AddonsStep } from './steps/addons';
-import { BusinessStep } from './steps/business';
 import { CompanyStep } from './steps/company';
-import { ImmigrationStep } from './steps/immigration';
-import { OfficeStep } from './steps/office';
+import { ManagersStep } from './steps/managers';
 import { PackageStep } from './steps/package';
 import { PaymentStep } from './steps/payment';
-import { PeopleStep } from './steps/people';
+import { RemarksStep } from './steps/remarks';
 import { ReviewStep } from './steps/review';
-import { VisasStep } from './steps/visas';
+import { ShareholdersStep } from './steps/shareholders';
+import { TermsStep } from './steps/terms';
+import { companyName } from './ui';
 
 const isStep = (s: string | null): s is StepKey => !!s && (STEPS as readonly string[]).includes(s);
 
@@ -44,6 +44,7 @@ function reachable(app: Application, step: StepKey) {
 
 export function Wizard({ id }: { id: string }) {
   const t = useTranslations('wizard');
+  const { money } = useFormat();
   const router = useRouter();
   const params = useSearchParams();
   const qc = useQueryClient();
@@ -128,7 +129,7 @@ export function Wizard({ id }: { id: string }) {
     return <ErrorBlock error={new ApiError(404, null)} />;
   }
 
-  const name = a.data.company?.names?.[0];
+  const name = companyName(a.data.company);
   return (
     <WizardProvider value={ctx}>
       <PageHeader
@@ -171,7 +172,7 @@ export function Wizard({ id }: { id: string }) {
                     className={cn('flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-start text-sm transition-colors', active ? 'bg-foreground text-background' : can ? 'hover:bg-muted' : 'cursor-not-allowed text-muted-foreground/60')}
                   >
                     <span className={cn('flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-semibold', active ? 'border-background' : done ? 'border-foreground bg-foreground text-background' : '')}>
-                      {bad ? <CircleAlert className="size-3.5" /> : done && !active ? <Check className="size-3.5" /> : !can ? <Lock className="size-3" /> : i + 1}
+                      {bad ? <CircleAlert className="size-3.5 text-destructive" /> : done && !active ? <Check className="size-3.5" /> : !can ? <Lock className="size-3" /> : i + 1}
                     </span>
                     <span className="whitespace-nowrap">{t(`steps.${s}.title`)}</span>
                   </button>
@@ -179,6 +180,11 @@ export function Wizard({ id }: { id: string }) {
               );
             })}
           </ol>
+          <div className="mt-4 hidden rounded-xl border px-4 py-3 lg:block">
+            <p className="text-xs text-muted-foreground">{t('progress', { done: a.completed.filter((s) => s !== 'payment').length, total: STEPS.length - 1 })}</p>
+            <p className="mt-2 text-xs text-muted-foreground">{t('total')}</p>
+            <p className="text-lg font-semibold tabular-nums">{money(a.invoice?.total ?? a.quote.total)}</p>
+          </div>
         </nav>
 
         <section className="min-w-0">
@@ -188,12 +194,10 @@ export function Wizard({ id }: { id: string }) {
             {step === 'package' ? <PackageStep key={step} /> : null}
             {step === 'activities' ? <ActivitiesStep key={step} /> : null}
             {step === 'company' ? <CompanyStep key={step} /> : null}
-            {step === 'visas' ? <VisasStep key={step} /> : null}
-            {step === 'immigration' ? <ImmigrationStep key={step} /> : null}
-            {step === 'office' ? <OfficeStep key={step} /> : null}
-            {step === 'shareholders' || step === 'manager' || step === 'directors' || step === 'ubo' ? <PeopleStep key={step} focus={step} /> : null}
-            {step === 'business' ? <BusinessStep key={step} /> : null}
-            {step === 'addons' ? <AddonsStep key={step} /> : null}
+            {step === 'shareholders' ? <ShareholdersStep key={step} /> : null}
+            {step === 'managers' ? <ManagersStep key={step} /> : null}
+            {step === 'remarks' ? <RemarksStep key={step} /> : null}
+            {step === 'terms' ? <TermsStep key={step} /> : null}
             {step === 'review' ? <ReviewStep key={step} onStepErrors={showStepErrors} onDone={set} /> : null}
             {step === 'payment' ? <PaymentStep key={step} onDone={set} /> : null}
           </div>

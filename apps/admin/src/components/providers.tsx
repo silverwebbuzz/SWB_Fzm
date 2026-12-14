@@ -24,7 +24,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       <QueryClientProvider client={client}>
         <TooltipProvider delayDuration={200}>
           {children}
-          <Toaster position="bottom-right" toastOptions={{ classNames: { toast: '!bg-background !text-foreground !border-foreground/20 !rounded-lg' } }} />
+          <Toaster position="bottom-right" toastOptions={{ classNames: { toast: '!bg-background !text-foreground !border-foreground/20 !rounded-lg', error: '!text-destructive !border-destructive/60' } }} />
         </TooltipProvider>
       </QueryClientProvider>
     </ThemeProvider>

@@ -22,7 +22,7 @@ export default function CompanyPage() {
   const { date, dateTime } = useDates();
   const money = useMoney();
   const q = useQuery({ queryKey: ['company', id], queryFn: () => api<CompanyDetail>(`/companies/${id}`) });
-  if (q.isError) return <p className="text-sm">{q.error instanceof ApiError ? q.error.message : t('error')}</p>;
+  if (q.isError) return <p className="text-sm text-destructive">{q.error instanceof ApiError ? q.error.message : t('error')}</p>;
   if (!q.data) return <div className="space-y-4"><Skeleton className="h-10 w-72" /><Skeleton className="h-64 w-full" /></div>;
   const c = q.data;
   return (

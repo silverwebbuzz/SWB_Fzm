@@ -312,7 +312,7 @@ export default function FormEditorPage() {
           </Card>
         </div>
         <div className="space-y-6 xl:sticky xl:top-6 xl:self-start">
-          <Card className={cn(r && !r.valid && 'border-2 border-foreground')}>
+          <Card className={cn(r && !r.valid && 'border-2 border-destructive')}>
             <CardHeader><CardTitle className="flex items-center gap-2">{r?.valid ? <CircleCheck className="size-4" /> : <CircleX className="size-4" />}{r?.valid ? t('checksPass') : t('checksFail')}</CardTitle></CardHeader>
             {r?.errors.length ? <CardContent className="space-y-1 text-sm">{r.errors.map((e) => <p key={e} className="flex gap-2"><CircleX className="mt-0.5 size-4 shrink-0" />{e}</p>)}</CardContent> : null}
           </Card>

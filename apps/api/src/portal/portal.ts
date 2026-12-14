@@ -25,6 +25,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PlatformPrisma, PrismaService } from '../prisma/prisma.service';
 import { ProcessDefinition } from '../processes/definition';
 import { TenantsModule, TenantsService } from '../tenants/tenants';
+import { DIAL_CODES } from '../masters/dial-codes';
 import { RulesService } from '../tenants/rules';
 import { stageOf, WorkflowEngine } from '../workflow/engine';
 import { WorkflowModule } from '../workflow/requests';
@@ -247,25 +248,30 @@ export class PortalQueries {
       OR: q.search ? [{ name: { contains: q.search, mode: 'insensitive' } }, { code: { contains: q.search, mode: 'insensitive' } }, { nameAr: { contains: q.search, mode: 'insensitive' } }] : undefined,
       ...(q.categoryId ? { attributes: { path: ['categoryId'], equals: q.categoryId } } : {}),
     };
-    const [rows, total, cats, authorities] = await Promise.all([
-      this.prisma.masterItem.findMany({ where, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], ...pageArgs(q) }),
+    const [rows, total, cats, authorities, divisions] = await Promise.all([
+      this.prisma.masterItem.findMany({ where, orderBy: [{ code: 'asc' }, { name: 'asc' }], ...pageArgs(q) }),
       this.prisma.masterItem.count({ where }),
-      this.prisma.masterItem.findMany({ where: { typeKey: 'activity_category', active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, nameAr: true } }),
+      this.prisma.masterItem.findMany({ where: { typeKey: 'activity_category', active: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], select: { id: true, name: true, nameAr: true } }),
       this.prisma.masterItem.findMany({ where: { typeKey: 'approval_authority' }, select: { id: true, name: true, code: true } }),
+      this.prisma.masterItem.findMany({ where: { typeKey: 'division' }, select: { id: true, code: true, name: true, nameAr: true } }),
     ]);
     return {
       items: rows.map((r) => {
-        const a = r.attributes as { categoryId?: string; licenceType?: string; approvalAuthorityId?: string; description?: string };
+        const a = r.attributes as { categoryId?: string; divisionId?: string; licenceType?: string; approvalAuthorityId?: string; description?: string; notOnline?: boolean };
         const auth = authorities.find((x) => x.id === a.approvalAuthorityId);
-        return { id: r.id, code: r.code, name: r.name, nameAr: r.nameAr, licenceType: a.licenceType ?? null, category: cats.find((c) => c.id === a.categoryId) ?? null, approval: auth && auth.code !== 'NONE' ? auth.name : null, description: a.description ?? null };
+        return {
+          id: r.id, code: r.code, name: r.name, nameAr: r.nameAr, licenceType: a.licenceType ?? null, category: cats.find((c) => c.id === a.categoryId) ?? null,
+          division: divisions.find((d) => d.id === a.divisionId) ?? null, approval: auth && auth.code !== 'NONE' ? auth.name : null, description: a.description ?? null, notOnline: a.notOnline === true,
+        };
       }),
       categories: cats, total, page: q.page, pageSize: q.pageSize,
     };
   }
 
   async countries() {
-    const rows = await this.prisma.masterItem.findMany({ where: { typeKey: 'country', active: true }, orderBy: { name: 'asc' }, select: { id: true, code: true, name: true, nameAr: true } });
-    return rows;
+    const rows = await this.prisma.masterItem.findMany({ where: { typeKey: 'country', active: true }, orderBy: { name: 'asc' }, select: { id: true, code: true, name: true, nameAr: true, attributes: true } });
+    // Countries made before dial codes were seeded fall back to the standard code of the country.
+    return rows.map(({ attributes, ...r }) => ({ ...r, dialCode: ((attributes ?? {}) as { dialCode?: string }).dialCode || DIAL_CODES[r.code] || null }));
   }
 
   async help() {
@@ -400,7 +406,8 @@ export class PortalController {
   @Get('catalog') catalog() { return this.formation.catalog(); }
   @Get('lookups/activities') activities(@Query() q: ActivityQuery) { return this.queries.activities(q); }
   @Get('lookups/countries') countries() { return this.queries.countries(); }
-  @Get('names/check') checkName(@Query('name') name = '') { return this.formation.checkName(String(name).slice(0, 100)); }
+  @Get('names/check') checkName(@Query('name') name = '', @Query('language') language = 'EN') { return this.formation.checkName(String(name).slice(0, 120), language === 'AR' ? 'AR' : 'EN'); }
+  @Get('people/known') knownPeople(@CurrentCustomer() c: AuthCustomer) { return this.formation.knownPeople(c); }
 
   // Formation applications
   @Get('applications') listApps(@CurrentCustomer() c: AuthCustomer) { return this.formation.list(c); }

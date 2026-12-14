@@ -4,8 +4,10 @@ import { useTranslations } from 'next-intl';
 import { ApplicationStatus } from '@/components/common/status';
 import { useFormat } from '@/lib/format';
 import type { ApplicationSummary } from '@/lib/types';
+import { STEPS } from '@/lib/types';
 
-const DATA_STEPS = 13;
+/** Steps with answers (payment is not one of them). */
+const DATA_STEPS = STEPS.filter((s) => s !== 'payment');
 
 export function ApplicationList({ items }: { items: ApplicationSummary[] }) {
   const t = useTranslations('apply');
@@ -13,7 +15,7 @@ export function ApplicationList({ items }: { items: ApplicationSummary[] }) {
   return (
     <ul className="divide-y rounded-xl border">
       {items.map((a) => {
-        const done = Math.min(a.completed.length, DATA_STEPS);
+        const done = a.completed.filter((s) => (DATA_STEPS as string[]).includes(s)).length;
         return (
           <li key={a.id}>
             <Link href={a.status === 'SUBMITTED' && a.requestId ? `/requests/${a.requestId}` : `/apply/${a.id}`} className="flex flex-col gap-2 px-5 py-4 hover:bg-muted/40 sm:flex-row sm:items-center">
@@ -24,8 +26,8 @@ export function ApplicationList({ items }: { items: ApplicationSummary[] }) {
               <div className="flex items-center gap-3">
                 {a.status === 'DRAFT' ? (
                   <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <span className="h-1.5 w-24 overflow-hidden rounded-full bg-muted"><span className="block h-full bg-foreground" style={{ width: `${(done / DATA_STEPS) * 100}%` }} /></span>
-                    {t('progress', { done, total: DATA_STEPS })}
+                    <span className="h-1.5 w-24 overflow-hidden rounded-full bg-muted"><span className="block h-full bg-foreground" style={{ width: `${(done / DATA_STEPS.length) * 100}%` }} /></span>
+                    {t('progress', { done, total: DATA_STEPS.length })}
                   </span>
                 ) : null}
                 <ApplicationStatus status={a.status} />

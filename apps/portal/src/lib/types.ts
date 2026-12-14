@@ -13,35 +13,43 @@ export type CompanyRole = 'OWNER' | 'ADMIN' | 'MEMBER';
 export interface Named { id: string; name: string; nameAr?: string | null; code?: string | null }
 
 export interface Package extends Named { code: string; price: number; visaQuota: number; includedActivities: number; licenceType: string | null; durationMonths: number; description: string | null }
-export interface LegalForm extends Named { code: string; minShareholders: number; maxShareholders: number | null; corporateShareholders: boolean }
+export interface LegalForm extends Named { code: string; minShareholders: number; maxShareholders: number | null; corporateShareholders: boolean; description: string | null }
 export interface Fee { code: string; name: string; amount: number; vatable: boolean; category: string; description?: string }
-export interface Catalog { open: boolean; vatRate: number; packages: Package[]; legalForms: LegalForm[]; addons: Fee[]; fees: Fee[] }
+export interface FormationRules {
+  formationTypes: FormationType[]; preferredNames: number; allowReservedName: boolean; translationMethods: NameTranslation[]; maxActivities: number;
+  guidedActivitySelection: boolean; passportSpecialPageRequired: boolean; immigrationQuestions: boolean; termsText: string; termsTextAr: string;
+}
+export interface Catalog { open: boolean; vatRate: number; rules: FormationRules; packages: Package[]; legalForms: LegalForm[]; addons: Fee[]; fees: Fee[] }
 
-export interface Activity extends Named { code: string; licenceType: string | null; category: Named | null; approval: string | null; description: string | null }
-export interface Country { id: string; code: string; name: string; nameAr: string | null }
+export interface Activity extends Named { code: string; licenceType: string | null; category: Named | null; division: Named | null; approval: string | null; description: string | null; notOnline: boolean }
+export interface Country { id: string; code: string; name: string; nameAr: string | null; dialCode: string | null }
 
 export type PersonRole = 'SHAREHOLDER' | 'DIRECTOR' | 'MANAGER' | 'SECRETARY' | 'UBO';
 export interface Person {
   key: string; kind: 'INDIVIDUAL' | 'CORPORATE'; roles: PersonRole[];
-  firstName?: string; lastName?: string; corporateName?: string; countryId?: string; dateOfBirth?: string;
-  passportNumber?: string; passportExpiry?: string; registrationNumber?: string; email?: string; phone?: string;
-  sharePercent?: number; passportFileId?: string; photoFileId?: string; coiFileId?: string; throughKey?: string;
+  firstName?: string; lastName?: string; fullNameAr?: string; corporateName?: string; countryId?: string; placeOfBirthId?: string; dateOfBirth?: string;
+  passportNumber?: string; passportCountryId?: string; passportIssuePlace?: string; passportIssueDate?: string; passportExpiry?: string; registrationNumber?: string;
+  email?: string; phone?: string; address?: string; addressCountryId?: string; city?: string;
+  visitedUae?: boolean; hasResidenceVisa?: boolean; insideUae?: boolean;
+  sharePercent?: number; passportFileId?: string; passportSpecialFileId?: string; photoFileId?: string; coiFileId?: string; throughKey?: string;
 }
+export type KnownPerson = Omit<Person, 'key' | 'roles' | 'sharePercent' | 'throughKey'>;
 
+export type NameTranslation = 'DIRECT' | 'PHONETIC' | 'OWN';
 export interface ApplicationData {
-  package?: { packageId: string };
-  activities?: { activityIds: string[]; primaryActivityId: string };
-  company?: { names: string[]; nameAr?: string; legalFormId: string; shareCapital: number; shareCount: number };
-  visas?: { visasRequested: number };
-  immigration?: { establishmentCard: boolean };
-  office?: { officeType: OfficeType; email: string; phone: string; address?: string };
+  package?: { formationType: FormationType; legalFormId: string; packageId: string; visasRequested: number; establishmentCard: boolean; addonCodes: string[] };
+  activities?: { method: 'GUIDED' | 'SEARCH'; activityIds: string[]; primaryActivityId: string; description: string; turnover: string; sourceOfFunds: string; countryIds: string[]; website?: string };
+  company?: {
+    useReservedName: boolean; reservedName?: string; reservationFileId?: string; language?: 'EN' | 'AR'; names: string[]; translation?: NameTranslation; translatedName?: string;
+    shareCapital: number; shareCount: number; officeType: OfficeType; email: string; phone: string; address?: string;
+  };
   people?: Person[];
-  business?: { description: string; turnover: string; sourceOfFunds: string; countryIds: string[]; website?: string };
-  addons?: { codes: string[] };
-  review?: { promoCode?: string; declaration: true };
+  remarks?: { hasRemarks: boolean; text?: string };
+  terms?: { accepted: true };
+  review?: { promoCode?: string };
 }
 
-export const STEPS = ['package', 'activities', 'company', 'visas', 'immigration', 'office', 'shareholders', 'manager', 'directors', 'ubo', 'business', 'addons', 'review', 'payment'] as const;
+export const STEPS = ['package', 'activities', 'company', 'shareholders', 'managers', 'remarks', 'terms', 'review', 'payment'] as const;
 export type StepKey = (typeof STEPS)[number];
 export const OFFICE_TYPES = ['FLEXI_DESK', 'SHARED_OFFICE', 'PRIVATE_OFFICE'] as const;
 export type OfficeType = (typeof OFFICE_TYPES)[number];

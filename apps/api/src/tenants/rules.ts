@@ -26,6 +26,14 @@ export const DEFAULT_FORMATION_TERMS = [
   'I consent to the free zone checking the people named in this application with the relevant authorities.',
 ].join('\n\n');
 
+export const DEFAULT_FORMATION_TERMS_AR = [
+  'أؤكد أن المعلومات والمستندات الواردة في هذا الطلب صحيحة وكاملة وحديثة.',
+  'أدرك أن المنطقة الحرة قد تطلب معلومات أو مستندات إضافية، وقد ترفض الطلب إذا لم يستوفِ أنظمتها أو قوانين دولة الإمارات.',
+  'أدرك أن الرسوم المدفوعة لا تُسترد إلا وفق سياسة الاسترداد.',
+  'أوافق على أن تلتزم الشركة ومساهموها ومديروها وأعضاء مجلس إدارتها بأنظمة المنطقة الحرة ولوائحها بعد إصدار الرخصة.',
+  'أوافق على أن تتحقق المنطقة الحرة من الأشخاص المذكورين في هذا الطلب لدى الجهات المختصة.',
+].join('\n\n');
+
 export interface BusinessRules {
   requests: {
     /** Fast-tracked requests get this share of each task's SLA (50 = half the time). */
@@ -97,8 +105,9 @@ export interface BusinessRules {
     passportSpecialPageRequired: boolean;
     /** Ask each person whether they visited the UAE, hold a residence visa and are inside the UAE now. */
     immigrationQuestions: boolean;
-    /** Terms and conditions the customer accepts before review. */
+    /** Terms and conditions the customer accepts before review, in English and Arabic. */
     termsText: string;
+    termsTextAr: string;
   };
 }
 
@@ -112,7 +121,7 @@ export const DEFAULT_RULES: BusinessRules = {
   inspections: { mode: 'REQUEST_ONLY' },
   formation: {
     formationTypes: [...FORMATION_TYPES], preferredNames: 3, allowReservedName: true, translationMethods: [...NAME_TRANSLATIONS],
-    maxActivities: 10, guidedActivitySelection: true, passportSpecialPageRequired: false, immigrationQuestions: true, termsText: DEFAULT_FORMATION_TERMS,
+    maxActivities: 10, guidedActivitySelection: true, passportSpecialPageRequired: false, immigrationQuestions: true, termsText: DEFAULT_FORMATION_TERMS, termsTextAr: DEFAULT_FORMATION_TERMS_AR,
   },
 };
 
@@ -168,6 +177,7 @@ class FormationRulesDto {
   @IsOptional() @IsBoolean() passportSpecialPageRequired?: boolean;
   @IsOptional() @IsBoolean() immigrationQuestions?: boolean;
   @IsOptional() @IsString() @MinLength(20) @MaxLength(10000) termsText?: string;
+  @IsOptional() @IsString() @MinLength(20) @MaxLength(10000) termsTextAr?: string;
 }
 class InspectionRulesDto {
   @IsOptional() @IsIn(['REQUEST_ONLY']) mode?: 'REQUEST_ONLY';

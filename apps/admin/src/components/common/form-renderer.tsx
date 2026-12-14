@@ -42,7 +42,7 @@ function FileInput({ value, onChange, disabled, invalid, id, accept }: { value?:
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState<string | null>(null);
   return (
-    <div className={cn('flex min-h-9 items-center gap-2 rounded-md border border-input px-3 py-1.5 text-sm', invalid && 'border-2 border-foreground')}>
+    <div className={cn('flex min-h-9 items-center gap-2 rounded-md border border-input px-3 py-1.5 text-sm', invalid && 'border-2 border-destructive')}>
       {value ? (
         <a href={`/api/files/${value}/content`} target="_blank" rel="noreferrer" className="inline-flex min-w-0 flex-1 items-center gap-2 underline-offset-4 hover:underline">
           <FileText className="size-4 shrink-0" /><span className="truncate">{name ?? t('uploadedFile')}</span>
@@ -215,7 +215,7 @@ export function FormRenderer({
                       {marked ? <span className="rounded bg-primary px-1.5 text-[10px] uppercase text-primary-foreground">{t('needsUpdate')}</span> : null}
                     </Label>
                     {canEdit ? control(f) : <div className="min-h-9 py-1.5 text-sm"><ValueView field={f} value={values[f.key]} /></div>}
-                    {errors[f.key] ? <p className="mt-1.5 text-xs font-semibold">{errors[f.key]}</p> : canEdit && f.help && f.type !== 'checkbox' ? <p className="mt-1.5 text-xs text-muted-foreground">{tr(locale, f.help, f.helpAr)}</p> : null}
+                    {errors[f.key] ? <p className="mt-1.5 text-xs font-semibold text-destructive">{errors[f.key]}</p> : canEdit && f.help && f.type !== 'checkbox' ? <p className="mt-1.5 text-xs text-muted-foreground">{tr(locale, f.help, f.helpAr)}</p> : null}
                   </div>
                 );
               })}

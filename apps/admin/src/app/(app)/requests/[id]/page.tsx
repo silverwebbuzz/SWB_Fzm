@@ -198,7 +198,7 @@ export default function RequestPage() {
   const cancel = useMutation({ mutationFn: () => api(`/requests/${id}/cancel`, { method: 'POST', json: { reason: cancelReason } }), onSuccess: () => { toast.success(t('cancelled')); setCancelOpen(false); refresh(); }, onError });
   const remove = useMutation({ mutationFn: () => api(`/requests/${id}`, { method: 'DELETE' }), onSuccess: () => { toast.success(t('draftDeleted')); router.push('/requests'); }, onError });
 
-  if (req.isError) return <p className="text-sm">{req.error instanceof ApiError ? req.error.message : t('error')}</p>;
+  if (req.isError) return <p className="text-sm text-destructive">{req.error instanceof ApiError ? req.error.message : t('error')}</p>;
   if (!r) return <div className="space-y-4"><Skeleton className="h-10 w-72" /><Skeleton className="h-64 w-full" /></div>;
 
   const fields = r.form?.schema.sections.flatMap((s) => s.fields).filter((f) => f.type !== 'info') ?? [];

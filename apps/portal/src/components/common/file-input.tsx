@@ -40,7 +40,7 @@ export function FileInput({ value, onChange, accept = 'application/pdf,image/jpe
 
   return (
     <div>
-      <div className={cn('flex min-h-11 items-center gap-3 rounded-md border border-dashed px-3 py-2', invalid && 'border-2 border-solid border-foreground')}>
+      <div className={cn('flex min-h-11 items-center gap-3 rounded-md border border-dashed px-3 py-2', invalid && 'border-2 border-solid border-destructive')}>
         {busy ? <Loader2 className="size-4 animate-spin" /> : current ? <FileCheck2 className="size-4" /> : <Upload className="size-4 text-muted-foreground" />}
         <span className="min-w-0 flex-1 truncate text-sm">
           {busy ? t('uploading') : current ? <a href={fileUrl(current.id)} target="_blank" rel="noreferrer" className="underline underline-offset-4">{current.originalName}</a> : value && meta.isPending ? '…' : <span className="text-muted-foreground">{t('none')}</span>}
@@ -53,7 +53,7 @@ export function FileInput({ value, onChange, accept = 'application/pdf,image/jpe
         ) : null}
         <input ref={ref} id={id} type="file" accept={accept} className="sr-only" onChange={(e) => void pick(e.target.files?.[0])} />
       </div>
-      {error ? <p className="mt-1.5 text-xs font-semibold">{error}</p> : <p className="mt-1.5 text-xs text-muted-foreground">{t('hint')}</p>}
+      {error ? <p className="mt-1.5 text-xs font-semibold text-destructive">{error}</p> : <p className="mt-1.5 text-xs text-muted-foreground">{t('hint')}</p>}
     </div>
   );
 }

@@ -16,6 +16,7 @@ import { api, fileUrl } from '@/lib/api';
 import type { Application } from '@/lib/types';
 import { useWizard } from '../context';
 
+/** Step 9: the fees of the issued invoice and how to pay them. */
 export function PaymentStep({ onDone }: { onDone: (a: Application) => void }) {
   const t = useTranslations('wizard.payment');
   const w = useWizard();
@@ -55,11 +56,15 @@ export function PaymentStep({ onDone }: { onDone: (a: Application) => void }) {
           {inv.receiptFileId ? <a href={fileUrl(inv.receiptFileId)} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'outline', size: 'sm' })}><Download />{t('downloadReceipt')}</a> : null}
         </div>
       </div>
-      <QuoteTable quote={quote} />
+      <div>
+        <h3 className="mb-3 text-base font-semibold">{t('summaryTitle')}</h3>
+        <QuoteTable quote={quote} />
+      </div>
 
       {inv.status === 'UNPAID' && a.can.pay ? (
         <>
           {lastTransfer?.status === 'REJECTED' ? <Notice title={t('transferRejected')}>{lastTransfer.reviewNote}</Notice> : null}
+          <h3 className="text-base font-semibold">{t('methodTitle')}</h3>
           <PayPanel invoice={inv} onSubmitted={() => void w.refresh()} />
           {a.status === 'AWAITING_PAYMENT' ? (
             <div className="flex flex-wrap gap-2 border-t pt-5">

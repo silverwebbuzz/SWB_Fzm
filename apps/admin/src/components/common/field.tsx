@@ -6,7 +6,7 @@ export function Field({ label, htmlFor, error, hint, children, className }: { la
     <div className={className}>
       <Label htmlFor={htmlFor} className="mb-1.5">{label}</Label>
       {children}
-      {error ? <p className="mt-1.5 text-xs font-semibold">{error}</p> : hint ? <p className="mt-1.5 text-xs text-muted-foreground">{hint}</p> : null}
+      {error ? <p className="mt-1.5 text-xs font-semibold text-destructive">{error}</p> : hint ? <p className="mt-1.5 text-xs text-muted-foreground">{hint}</p> : null}
     </div>
   );
 }

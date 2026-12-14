@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/common/page-header';
 import { ErrorBlock, LoadingBlock } from '@/components/common/states';
 import { api } from '@/lib/api';
 import type { ApplicationSummary, Catalog } from '@/lib/types';
+import { STEPS } from '@/lib/types';
 
 export default function ApplyPage() {
   const t = useTranslations('apply');
@@ -17,7 +18,7 @@ export default function ApplyPage() {
 
   return (
     <>
-      <PageHeader title={t('title')} description={t('subtitle')} />
+      <PageHeader title={t('title')} description={t('subtitle', { count: STEPS.length })} />
       {apps.isPending || catalog.isPending ? <LoadingBlock /> : apps.isError ? <ErrorBlock error={apps.error} onRetry={() => apps.refetch()} /> : (
         <div className="space-y-10">
           {open.length ? (

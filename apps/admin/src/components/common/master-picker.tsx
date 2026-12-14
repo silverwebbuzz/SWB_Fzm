@@ -67,7 +67,7 @@ export function MasterPicker({
           id={id}
           type="button"
           aria-invalid={invalid || undefined}
-          className="flex min-h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 py-1.5 text-start text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50 aria-invalid:border-2 aria-invalid:border-foreground"
+          className="flex min-h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 py-1.5 text-start text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50 aria-invalid:border-2 aria-invalid:border-destructive"
         >
           <span className="flex min-w-0 flex-1 flex-wrap gap-1">
             {selected.length === 0 ? <span className="text-muted-foreground">{t('choose')}</span> : multiple ? (

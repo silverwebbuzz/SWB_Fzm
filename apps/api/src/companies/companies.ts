@@ -47,17 +47,26 @@ export class CompaniesService {
   async get(id: string) {
     const c = await this.prisma.company.findUnique({ where: { id }, include: { people: { orderBy: { sortOrder: 'asc' } }, activities: true, users: { include: { customer: { select: { id: true, firstName: true, lastName: true, email: true } } } } } });
     if (!c) throw new NotFoundException('Company not found');
-    const details = c.details as { business?: { countryIds?: string[] }; addons?: string[] };
-    const ids = [c.legalFormId, c.packageId, ...c.activities.map((a) => a.activityId), ...c.people.map((p) => p.countryId), ...(details.business?.countryIds ?? [])].filter((x): x is string => !!x);
+    const details = c.details as {
+      business?: { countryIds?: string[] }; addons?: string[]; remarks?: string | null;
+      naming?: { reserved?: boolean; reservedName?: string; reservationFileId?: string; language?: string; names?: string[]; translation?: string; translatedName?: string };
+    };
+    type PD = { passportFileId?: string; passportSpecialFileId?: string; photoFileId?: string; coiFileId?: string; throughKey?: string; key?: string; placeOfBirthId?: string; addressCountryId?: string; passportCountryId?: string };
+    const pd = (p: (typeof c.people)[number]) => (p.details ?? {}) as PD;
+    const ids = [
+      c.legalFormId, c.packageId, ...c.activities.map((a) => a.activityId), ...c.people.flatMap((p) => [p.countryId, pd(p).placeOfBirthId, pd(p).addressCountryId, pd(p).passportCountryId]), ...(details.business?.countryIds ?? []),
+    ].filter((x): x is string => !!x);
+    const fileIds = [...c.people.flatMap((p) => Object.values((p.details as Record<string, unknown>) ?? {})), details.naming?.reservationFileId].filter((v): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/.test(v));
     const [items, addons, requests, documents, invoices, files] = await Promise.all([
       this.prisma.masterItem.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, name: true, attributes: true } }),
       this.prisma.masterItem.findMany({ where: { typeKey: 'fee', code: { in: details.addons ?? [] } }, select: { code: true, name: true } }),
       this.prisma.request.findMany({ where: { companyId: id }, orderBy: { createdAt: 'desc' }, select: { id: true, number: true, status: true, submittedAt: true, service: { select: { name: true } } } }),
       this.prisma.generatedDocument.findMany({ where: { request: { companyId: id } }, orderBy: { createdAt: 'desc' }, include: { request: { select: { number: true } } } }),
       this.prisma.invoice.findMany({ where: { companyId: id }, orderBy: { issuedAt: 'desc' }, select: { id: true, number: true, status: true, total: true, issuedAt: true, paidAt: true, invoiceFileId: true, receiptFileId: true } }),
-      this.prisma.fileObject.findMany({ where: { id: { in: c.people.flatMap((p) => Object.values((p.details as Record<string, unknown>) ?? {})).filter((v): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/.test(v)) } }, select: { id: true, originalName: true, mimeType: true } }),
+      this.prisma.fileObject.findMany({ where: { id: { in: fileIds } }, select: { id: true, originalName: true, mimeType: true } }),
     ]);
     const name = (x?: string | null) => items.find((i) => i.id === x)?.name ?? null;
+    const file = (fid?: string) => (fid ? files.find((f) => f.id === fid) ?? null : null);
     return {
       ...c,
       legalForm: name(c.legalFormId), package: name(c.packageId),
@@ -66,17 +75,19 @@ export class CompaniesService {
         return { id: a.activityId, code: it?.code ?? null, name: it?.name ?? null, isPrimary: a.isPrimary, riskLevel: (it?.attributes as { riskLevel?: string } | undefined)?.riskLevel ?? null };
       }),
       people: c.people.map((p) => {
-        const d = (p.details ?? {}) as { passportFileId?: string; photoFileId?: string; coiFileId?: string; throughKey?: string; key?: string };
-        const file = (fid?: string) => (fid ? files.find((f) => f.id === fid) ?? null : null);
+        const d = pd(p);
         const via = d.throughKey ? c.people.find((x) => (x.details as { key?: string }).key === d.throughKey) : null;
         return {
           ...p, sharePercent: p.sharePercent === null ? null : Number(p.sharePercent), country: name(p.countryId),
+          placeOfBirth: name(d.placeOfBirthId), addressCountry: name(d.addressCountryId), passportCountry: name(d.passportCountryId),
           through: via ? (via.kind === 'CORPORATE' ? via.corporateName : `${via.firstName} ${via.lastName}`) : null,
-          files: { passport: file(d.passportFileId), photo: file(d.photoFileId), coi: file(d.coiFileId) },
+          files: { passport: file(d.passportFileId), passportSpecial: file(d.passportSpecialFileId), photo: file(d.photoFileId), coi: file(d.coiFileId) },
         };
       }),
       operatingCountries: (details.business?.countryIds ?? []).map((x) => name(x)).filter(Boolean),
       addonNames: (details.addons ?? []).map((code) => addons.find((a) => a.code === code)?.name ?? code),
+      naming: details.naming ? { ...details.naming, reservationFile: file(details.naming.reservationFileId) } : null,
+      remarks: details.remarks ?? null,
       requests, documents: documents.map((d) => ({ id: d.id, name: d.name, fileId: d.fileId, createdAt: d.createdAt, verifyCode: d.verifyCode, revokedAt: d.revokedAt, requestNumber: d.request.number })), invoices,
     };
   }

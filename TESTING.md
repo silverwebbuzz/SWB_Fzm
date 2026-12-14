@@ -1,6 +1,6 @@
 # Test checklist: back office and customer portal (Phases 1–3)
 
-**Scope:** everything built in Phase 1 (sections 1–11), Phase 2 (sections 12–28) and Phase 3 (sections 29–38). Sections 22–28 cover the screens added after comparing with the reference admin screenshots. Tick each item as you test it.
+**Scope:** everything built in Phase 1 (sections 1–11), Phase 2 (sections 12–28) and Phase 3 (sections 29–38). Section 30 covers the 9-step formation wizard as redesigned in Phase 4. Sections 22–28 cover the screens added after comparing with the reference admin screenshots. Tick each item as you test it.
 
 **Before you start**
 - Run `docker compose up --build` and wait until http://localhost:3100 loads.
@@ -320,25 +320,110 @@ Create a test role with only **Dashboard** + **Staff users → see**, give it to
 - [ ] Switch to Arabic: the page turns right-to-left and every label is in Arabic.
 - [ ] /verify and /pay/return open without signing in.
 
-## 30. Formation wizard
+## 30. Formation wizard (9 steps)
 
-- [ ] New company → Start: the wizard opens with 14 steps in the side list.
-- [ ] Each step saves when you press Continue. Close the tab, come back from Dashboard → "Continue": you are on the same step with your answers kept.
-- [ ] Package: choose one; the quote on the right updates.
-- [ ] Activities: search, add up to the package limit, set one as main. Extra activities add a fee.
-- [ ] Company: a restricted name (for example containing "Bank") shows an error under the field; a free name shows "Available".
-- [ ] Share capital and share count are required and must be positive.
-- [ ] Visas, immigration card and office: the choices change the quote.
-- [ ] People: add a shareholder with passport upload; the same person can be manager, director and beneficial owner without typing them again.
-- [ ] Shares must add up to 100%; otherwise the step shows the error.
-- [ ] Add a corporate shareholder with its certificate of incorporation and a beneficial owner who owns through it.
-- [ ] Business and add-ons: fill in; add-ons appear on the quote.
-- [ ] Review: every step is summarised with Edit links. A promo code (`WELCOME10`) reduces the total; a wrong code shows an error.
-- [ ] A step left incomplete is listed on Review and blocks checkout.
+The wizard follows the reference screens in `screenshot/customer/New Company/`. Each step is split into numbered parts (01, 02 …). The fees below use the sample data: package "Flexi desk, 1 visa" AED 14,900, registration AED 1,000, establishment card AED 2,000, VAT 5%.
+
+**Start and save**
+- [ ] New company: the page says "Apply online in 9 steps" and shows one card, "Company – New". Start opens the wizard.
+- [ ] The side list shows the 9 steps. Steps after the first open answered step show a lock and cannot be opened.
+- [ ] Under the step list: "Your progress: N of 8 steps" and the Total in AED. The Total changes as you choose the package, card and add-ons.
+- [ ] "Save and continue later" saves the step and returns to the dashboard. Open the application again: you are on the same step with your answers kept.
+- [ ] Applications in progress (New company page) show the first preferred name and "N of 8 steps".
+- [ ] With 5 applications in progress, starting another shows "You already have 5 applications in progress".
+
+**Step 1. Formation package**
+- [ ] 01 Formation type: Standard, Fast-track (+ AED 2,500) and Re-domiciliation (+ AED 3,000) as radio choices, with the note under them. The extra fee shows on the Total.
+- [ ] 02 Company type: one card per company type with its shareholder range ("1 to 50 shareholders", or "One shareholder" when only one is allowed).
+- [ ] 03 Licence package: cards with price, visas, included activities and licence length.
+- [ ] 04 Visas: before a package is chosen it says "Choose a package first". Asking for more visas than the package allows shows an error under the field.
+- [ ] Asking for 1 or more visas without the establishment card shows "needed" on the card.
+- [ ] 05 Add-ons: ticked add-ons appear on the Total.
+- [ ] Changing the package later asks the activities again; changing the company type asks the shareholders again (those steps lose their tick).
+
+**Step 2. Business activities**
+- [ ] 01 Method: "Help me select my business activities" or "I know the activities I need". Switching keeps the ticked activities.
+- [ ] 02 Guided: sector tabs, then groups such as "G46 - Wholesale trade" with ticks for each activity. Activities that need approval say which authority.
+- [ ] An activity marked "Not available online" in Masters shows "Not available for selection" and cannot be ticked.
+- [ ] An activity for another licence type (e.g. industrial on a commercial package) says which licence it needs and cannot be ticked.
+- [ ] 02 Search: typing 2+ letters of a name or code lists matches.
+- [ ] 03 Your selections: the list, "Reset selections", a radio to pick the main activity, and the two-point note. Activities beyond the package's included number show the extra fee.
+- [ ] More than the "Most activities per application" rule (default 10) cannot be chosen.
+- [ ] 04 About the business: description (at least 30 characters, with a counter), turnover, source of funds, countries (at least one), website (optional). Missing answers show under each field.
+
+**Step 3. Company information**
+- [ ] 01 "Would you like to use a reserved name?" Yes / No cards with a tick and a cross.
+- [ ] Yes: reserved name and "Name reservation certificate" upload. Saving without the certificate shows an error.
+- [ ] No: 02 Primary language (English / Arabic) with the note "3 names must be provided".
+- [ ] 03 Preferred company names: three fields. Each shows "Available" or the problem:
+  - a restricted word, e.g. "Falcon Bank" or "Dubai Trading";
+  - a name already used by another company or application;
+  - the same name twice.
+- [ ] English names refuse Arabic letters and Arabic names refuse English letters.
+- [ ] 04 Translation: Direct translation, Phonetic sound, or "I will provide my own translation". Own shows a field for the name in the other language, which is required.
+- [ ] 05 Share capital and number of shares: the value of one share is shown; capital that does not divide evenly shows "Must divide evenly".
+- [ ] 06 Office type cards, company email and phone (required), mailing address (optional).
+
+**Step 4. Shareholder information**
+- [ ] 01 Number of shareholders: raising it adds closed panels, lowering it removes the last ones. The note explains the bin icon and Add shareholder.
+- [ ] 02 One panel per shareholder ("Shareholder 1 – name – share %") that opens and closes, with Delete. Delete is off when only one is left.
+- [ ] "Is this an existing user?" appears when the customer already has a company. Yes lets you pick a person; their details fill in (documents must be uploaded again).
+- [ ] Individual / Company cards. Company is off for company types that only allow people.
+- [ ] Individual fields, in this order:
+  - passport copy, special page of the passport, photo (optional);
+  - first name, last name, full name in Arabic (optional; Arabic letters only);
+  - email, mobile (country code list, default +971, plus number);
+  - date of birth, nationality, place of birth;
+  - address line, country, city;
+  - passport number, issuing location, issuing date, expiry date, issuance country.
+- [ ] The box of UAE questions: visited the UAE before? holds a valid UAE residence visa? inside or outside the UAE now?
+- [ ] Company shareholder fields: certificate of incorporation, company name, registration number, country of incorporation, email, mobile, address, country, city.
+- [ ] Share (%) for each. "Total of shares" turns bold when it is not 100%. Saving with shares not adding up to 100% shows the error at the top.
+- [ ] Saving with missing fields opens the panels that have problems and shows each problem under its field.
+- [ ] Passport issue date in the future, expiry before issue, an expired passport, or two people with the same email are refused.
+- [ ] In Arabic, the mobile number still reads left to right.
+
+**Step 5. Managers & directors**
+- [ ] 01 Manager: radio list of the people (exactly one). 02 Directors: ticks (at least one). 03 Ultimate beneficial owners: ticks.
+- [ ] The first time, individual shareholders with 25% or more are already ticked as beneficial owners. Unticking one and saving shows "Owns 25% or more, so must be declared".
+- [ ] With a company shareholder: a beneficial owner can be set "Through <company>". Saving without anyone behind the company shows an error.
+- [ ] "Add a new manager / director / beneficial owner" opens the person form in a dialog; the new person is listed with their role. People who are not shareholders can be removed; everyone can be edited.
+- [ ] A company (corporate) shareholder is never offered as manager or director.
+
+**Step 6. Additional remarks**
+- [ ] Yes / No. Yes shows a text box (up to 2,000 characters), which is then required.
+
+**Step 7. Terms & conditions**
+- [ ] The terms text from Business rules shows (the Arabic text in Arabic). Saving without the tick shows an error.
+
+**Step 8. Review application**
+- [ ] Seven numbered sections, each with Edit, which opens that step: package, activities (main one marked), company, shareholders, managers & directors, remarks, terms.
+- [ ] Fees table. A promo code `WELCOME10` takes 10% off; a wrong code shows an error under the table.
+- [ ] "Confirm and go to payment" issues the invoice and opens Payment. If a step is incomplete, that step is marked in the side list and opened with its errors.
+
+**Step 9. Payment**
+- [ ] Invoice number and status, "Summary & breakdown of fees" (sample: AED 14,900 + 1,000 + 2,000 = 17,900, VAT 795, total AED 18,695.00), then "Choose your payment method" (Card / Bank transfer).
+- [ ] "Change my answers" reopens the application for editing (the invoice is withdrawn). "Cancel application" asks to confirm and cancels it.
+- [ ] While waiting for payment the other steps are read-only, with a note that leads back to Payment.
+
+**Business rules that change the wizard** (back office → Settings → Business rules → Company formation; put each back afterwards)
+- [ ] Untick Fast-track: it disappears from step 1. At least one type must stay ticked.
+- [ ] Preferred names 1: only one name field and the note says one name.
+- [ ] Untick "Customer gives their own translation": that card disappears.
+- [ ] Turn off "Customers can use a reserved name": the Yes / No question disappears.
+- [ ] Turn off "Help customers choose activities": only search is offered.
+- [ ] Turn on "Passport special page required": the upload loses "(optional)" and saving without it shows an error.
+- [ ] Turn off "Ask immigration questions": the UAE questions box disappears.
+- [ ] Change the terms text: the new text shows on step 7.
+
+**Back office sees the answers**
+- [ ] After payment, Companies → the company shows: reserved name and its document, or the naming language and translation.
+- [ ] For each person: Arabic name, place of birth, passport issue details, address, the UAE answers and the special page link.
+- [ ] The additional remarks are shown.
 
 ## 31. Paying by card
 
-- [ ] Review → Pay: an invoice is issued (INV-…). Choose Card: you go to the test gateway page.
+- [ ] Review → "Confirm and go to payment": an invoice is issued (INV-…). Choose Card: you go to the test gateway page.
 - [ ] Choose "Pay now": you return to the portal, which shows "Payment received", and the application becomes a request (REQ-…) in Name review.
 - [ ] Choose "Decline" on another application: the portal says the payment failed and you can try again.
 - [ ] Invoices page: the invoice is Paid, with Invoice PDF and Receipt PDF downloads.
@@ -372,6 +457,9 @@ Create a test role with only **Dashboard** + **Staff users → see**, give it to
 - [ ] Requests: filter by status; open a request to see its progress and the history (staff-only notes are not shown).
 - [ ] Companies → company: overview, people, activities, documents, invoices and users tabs.
 - [ ] Users tab: invite a user by email; remove them again.
+- [ ] An open request has "Request cancellation": a reason of at least 5 characters is needed. Afterwards the request shows a banner with your reason and date, and the button is gone.
+- [ ] In the back office, Cancellations lists it. Accept: the request ends Cancelled on the portal. Decline: the banner goes and the request carries on.
+- [ ] With Business rules → "Customers can ask to cancel" off, the button does not show.
 - [ ] Profile: change language and email preferences; reload: kept.
 - [ ] Help: FAQ, tutorials, contacts and bank details show; send an enquiry and find the email in Mailpit.
 
@@ -395,7 +483,9 @@ Create a test role with only **Dashboard** + **Staff users → see**, give it to
 
 ## Not built yet (do not test)
 
-- Reports, chained processes (one service runs one process), and a "Future" tab for tasks.
+- Reports and chained processes (one service runs one process).
+- From the reference customer screens: the Name Reservation and Pre-approval services, unsubmitted drafts in Request Tracking, and the "manual link" and "cash" payment methods.
+- Fixed values, not yet settings: at most 5 applications in progress per customer; the list of restricted words in company names.
 - Sending WhatsApp messages: they are prepared and logged only.
 - Partner portal, visas, other portal services (only company formation is offered), a real card gateway (the test gateway stands in), integrations (UAE PASS, banks, World-Check, GDRFA, MOFA, Zoho, SMS, Adobe Sign).
 - Risk scores are not yet applied to requests automatically: the calculator shows the result; scoring on real companies and visas comes with those records (Phases 4–5) and screening with World-Check (Phase 7).

@@ -1,3 +1,4 @@
+import { DIAL_CODES } from './dial-codes';
 import type { MasterField } from './fields';
 
 /** Groups on the masters page, in display order. */
@@ -48,7 +49,7 @@ export const SYSTEM_MASTER_TYPES: SystemMasterType[] = [
       { key: 'approvalAuthorityId', label: 'Approval authority', labelAr: 'جهة الموافقة', type: 'reference', refType: 'approval_authority' },
       { key: 'riskLevel', label: 'Risk level', labelAr: 'مستوى المخاطر', type: 'select', options: RISK, inList: true },
       { key: 'description', label: 'Description', labelAr: 'الوصف', type: 'textarea' },
-      { key: 'notOnline', label: 'Not available online', labelAr: 'غير متاح عبر البوابة', type: 'boolean', help: 'Customers see it but cannot choose it in the portal; it needs a request to staff.' },
+      { key: 'notOnline', label: 'Not available online', labelAr: 'غير متاح عبر البوابة', type: 'boolean' },
     ],
   },
   {
@@ -212,7 +213,7 @@ const ISO2 =
 function countries(): SampleItem[] {
   const en = new Intl.DisplayNames(['en'], { type: 'region' });
   const ar = new Intl.DisplayNames(['ar'], { type: 'region' });
-  return ISO2.map((c) => ({ code: c, name: en.of(c) ?? c, nameAr: ar.of(c) ?? undefined }));
+  return ISO2.map((c) => ({ code: c, name: en.of(c) ?? c, nameAr: ar.of(c) ?? undefined, attributes: DIAL_CODES[c] ? { dialCode: DIAL_CODES[c] } : undefined }));
 }
 
 /**

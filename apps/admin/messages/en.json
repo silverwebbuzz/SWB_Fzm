@@ -1300,7 +1300,30 @@
       "LOW": "Low risk",
       "MEDIUM": "Medium risk",
       "HIGH": "High risk"
-    }
+    },
+    "reservedName": "Reserved name",
+    "reservationFile": "Reservation document",
+    "naming": "Name language",
+    "namingValue": "{language} · {translation}",
+    "nameLanguage": {
+      "EN": "English first",
+      "AR": "Arabic first"
+    },
+    "nameTranslation": {
+      "DIRECT": "direct translation",
+      "PHONETIC": "phonetic sound",
+      "OWN": "own translation"
+    },
+    "bornIn": "born in {place}",
+    "passportIssued": "issued {place} on {date}",
+    "passportSpecialFile": "Passport special page",
+    "remarks": "Additional remarks",
+    "visitedYes": "Has visited the UAE",
+    "visitedNo": "Never visited the UAE",
+    "visaYes": "Holds a UAE residence visa",
+    "visaNo": "No UAE residence visa",
+    "insideYes": "Inside the UAE now",
+    "insideNo": "Outside the UAE now"
   },
   "backoffice": {
     "error": "Something went wrong. Try again.",
@@ -1464,6 +1487,36 @@
     "inspectionsModeHint": "Full inspections and violations come with compliance (Phase 7).",
     "inspectionMode": {
       "REQUEST_ONLY": "Starting an inspection opens an inspection request"
-    }
+    },
+    "formationTitle": "Company formation",
+    "formationHint": "What the customer portal asks when a customer forms a new company.",
+    "formationTypes": "Formation types offered",
+    "formationTypesHint": "Shown on the first step of the formation wizard.",
+    "formationType": {
+      "STANDARD": "Standard formation",
+      "FAWRI": "Fast-track (Fawri) formation",
+      "REDOMICILIATION": "Re-domiciliation"
+    },
+    "preferredNames": "Preferred names asked for",
+    "preferredNamesHint": "1 to 3, in order of preference.",
+    "maxActivities": "Most activities per application",
+    "translationMethods": "Ways to translate the company name",
+    "translationMethodsHint": "The customer chooses one.",
+    "translation": {
+      "DIRECT": "Direct translation",
+      "PHONETIC": "Phonetic sound",
+      "OWN": "Customer gives their own translation"
+    },
+    "allowReservedName": "Customers can use a reserved name",
+    "allowReservedNameHint": "They give the reserved name and upload the name reservation document.",
+    "guidedActivitySelection": "Help customers choose activities",
+    "guidedActivitySelectionHint": "Lets customers browse activities by sector as well as search.",
+    "passportSpecialPageRequired": "Passport special page required",
+    "passportSpecialPageRequiredHint": "Every person must upload the special (observations) page of their passport as well.",
+    "immigrationQuestions": "Ask immigration questions",
+    "immigrationQuestionsHint": "Whether each person has visited the UAE, holds a UAE residence visa and is inside the UAE now.",
+    "termsText": "Terms and conditions",
+    "termsTextHint": "The customer accepts these before reviewing the application. Leave a blank line between paragraphs.",
+    "termsTextAr": "Terms and conditions in Arabic"
   }
 }

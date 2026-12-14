@@ -415,12 +415,16 @@ export interface BusinessRules {
   letters: { enabledTypes: string[]; instantTypes: string[] };
   priceMatrix: { mode: 'PRICE_PER_FEE' | 'DISCOUNT_PERCENT' };
   inspections: { mode: 'REQUEST_ONLY' };
+  formation: {
+    formationTypes: string[]; preferredNames: number; allowReservedName: boolean; translationMethods: string[]; maxActivities: number;
+    guidedActivitySelection: boolean; passportSpecialPageRequired: boolean; immigrationQuestions: boolean; termsText: string; termsTextAr: string;
+  };
 }
 
 export interface RulesResponse {
   rules: BusinessRules;
   defaults: BusinessRules;
-  options: { amendmentTypes: string[]; securityRoles: string[]; clearances: string[]; letterTypes: string[] };
+  options: { amendmentTypes: string[]; securityRoles: string[]; clearances: string[]; letterTypes: string[]; formationTypes: string[]; nameTranslations: string[] };
 }
 
 // ---------------------------------------------------------------- Screenshot gaps: documents, records, risk
@@ -489,7 +493,9 @@ export interface CompanyPersonRow {
   id: string; kind: 'INDIVIDUAL' | 'CORPORATE'; roles: string[]; firstName: string | null; lastName: string | null; corporateName: string | null;
   country: string | null; dateOfBirth: string | null; passportNumber: string | null; passportExpiry: string | null; registrationNumber: string | null;
   email: string | null; phone: string | null; sharePercent: number | null; through: string | null;
-  files: { passport: FileRef | null; photo: FileRef | null; coi: FileRef | null };
+  placeOfBirth?: string | null; addressCountry?: string | null; passportCountry?: string | null;
+  details?: { fullNameAr?: string; passportIssuePlace?: string; passportIssueDate?: string; address?: string; city?: string; visitedUae?: boolean; hasResidenceVisa?: boolean; insideUae?: boolean } | null;
+  files: { passport: FileRef | null; passportSpecial?: FileRef | null; photo: FileRef | null; coi: FileRef | null };
 }
 
 export interface CompanyDetail extends Omit<CompanyRow, '_count'> {
@@ -500,6 +506,8 @@ export interface CompanyDetail extends Omit<CompanyRow, '_count'> {
   people: CompanyPersonRow[];
   operatingCountries: string[];
   addonNames: string[];
+  naming?: { reserved?: boolean; reservedName?: string; reservationFile?: FileRef | null; language?: 'EN' | 'AR'; names?: string[]; translation?: 'DIRECT' | 'PHONETIC' | 'OWN'; translatedName?: string } | null;
+  remarks?: string | null;
   users: { id: string; role: string; invitedEmail: string | null; customer: { id: string; firstName: string; lastName: string; email: string } | null }[];
   requests: { id: string; number: string; status: RequestStatus; submittedAt: string | null; service: { name: string } }[];
   documents: { id: string; name: string; fileId: string; createdAt: string; verifyCode: string | null; revokedAt: string | null; requestNumber: string }[];
