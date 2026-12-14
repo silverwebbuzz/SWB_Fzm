@@ -80,7 +80,8 @@ export interface RequestDetail {
   invoices: { id: string; number: string; status: InvoiceStatus; total: number; invoiceFileId: string | null; receiptFileId: string | null; payments: { status: string; method: string; reviewNote: string | null }[] }[];
   applicationId: string | null;
   events: { id: string; at: string; type: string; summary: string }[];
-  can: { amend: boolean; pay: boolean; payInvoiceId: string | null };
+  cancelRequestedAt: string | null; cancelReason: string | null;
+  can: { amend: boolean; pay: boolean; payInvoiceId: string | null; cancel: boolean };
 }
 
 export interface CompanyRow { id: string; name: string; status: CompanyStatus; licenceNumber: string | null; issueDate: string | null; expiryDate: string | null; role: CompanyRole }

@@ -126,6 +126,13 @@ export interface Tenant {
   mailReplyTo?: string;
   documentHeader?: string;
   documentFooter?: string;
+  vatRate?: number;
+  trn?: string;
+  bankName?: string;
+  bankAccountName?: string;
+  bankIban?: string;
+  bankSwift?: string;
+  portalUrl?: string;
 }
 
 export type MasterFieldType = 'text' | 'textarea' | 'number' | 'money' | 'boolean' | 'date' | 'select' | 'reference';
@@ -227,7 +234,7 @@ export interface VersionRow<T> {
 export interface FormSummary { id: string; code: string; name: string; description: string | null; published: number | null; hasDraft: boolean; serviceCount: number; updatedAt: string }
 export interface FormDetail { id: string; code: string; name: string; description: string | null; versions: (VersionRow<FormSchema> & { schema: FormSchema })[]; services: { id: string; name: string; active: boolean }[] }
 
-export interface StageAction { key: string; label: string; labelAr?: string; to?: string; returnToApplicant?: boolean; requiresComment?: boolean; style?: 'primary' | 'default' | 'danger'; email?: string }
+export interface StageAction { key: string; label: string; labelAr?: string; to?: string; returnToApplicant?: boolean; requiresComment?: boolean; style?: 'primary' | 'default' | 'danger'; email?: string; hooks?: string[] }
 export interface TaskTemplate { key: string; name: string; nameAr?: string; queue: string; assignment: 'AUTO' | 'MANUAL'; slaHours?: number; instructions?: string; actions: StageAction[] }
 export interface Stage {
   key: string;
@@ -243,6 +250,7 @@ export interface Stage {
   documents?: string[];
   emails?: string[];
   whatsapp?: string[];
+  hooks?: string[];
 }
 export interface ProcessDefinition { initialStage: string; stages: Stage[] }
 export interface DefinitionReport { valid: boolean; errors: string[]; warnings: string[] }
@@ -289,6 +297,9 @@ export interface RequestRow {
   service: { id: string; name: string; category: ServiceCategory };
   assignees: string[];
   overdue: boolean;
+  fastTrack: boolean;
+  cancelRequestedAt: string | null;
+  source: string;
 }
 
 export interface TaskAction { key: string; label: string; style: 'primary' | 'default' | 'danger'; requiresComment: boolean; returnToApplicant: boolean; to: string | null }
@@ -312,6 +323,12 @@ export interface RequestTask {
   createdAt: string;
   instructions: string | null;
   actions: TaskAction[];
+  /** While ON_HOLD: APPLICANT (need more info) or STAFF (put on hold by staff). */
+  holdKind: 'APPLICANT' | 'STAFF';
+  holdReason: string | null;
+  heldAt: string | null;
+  deferredUntil: string | null;
+  slaHours: number | null;
 }
 
 export interface RequestDetail {
@@ -324,6 +341,12 @@ export interface RequestDetail {
   applicantName: string;
   applicantEmail: string | null;
   createdById: string | null;
+  /** FORM: filled in on a form; FORMATION: prepared by the company formation wizard. */
+  source: string;
+  companyId: string | null;
+  fastTrack: boolean;
+  cancelRequestedAt: string | null;
+  cancelReason: string | null;
   submittedAt: string | null;
   closedAt: string | null;
   createdAt: string;
@@ -349,16 +372,55 @@ export interface TaskRow {
   createdAt: string;
   completedAt: string | null;
   outcome: string | null;
-  request: { id: string; number: string; applicantName: string; status: RequestStatus; service: { id: string; name: string } };
+  request: { id: string; number: string; applicantName: string; status: RequestStatus; fastTrack: boolean; cancelRequestedAt: string | null; service: { id: string; name: string } };
   queue: { id: string; name: string } | null;
   assignee: { id: string; firstName: string; lastName: string } | null;
+  holdKind: 'APPLICANT' | 'STAFF';
+  holdReason: string | null;
+  deferredUntil: string | null;
 }
 
-export interface TaskCounts { mine: number; team: number; unassigned: number; onHold: number; overdue: number }
+export interface TaskCounts { mine: number; team: number; unassigned: number; future: number; onHold: number; overdue: number }
 
 export interface WorkSummary {
   requests: { inProgress: number; needMoreInfo: number; completed: number; drafts: number };
-  tasks: { open: number; unassigned: number; overdue: number; onHold: number };
+  tasks: { open: number; unassigned: number; overdue: number; onHold: number; future: number };
+  cancellationsPending: number;
+  fastTracked: number;
+  queues: { id: string; name: string; open: number; onHold: number; unassigned: number; overdue: number }[];
+}
+
+// ---------------------------------------------------------------- Phase 4: back office and corporate services
+
+export interface CancellationRow {
+  id: string;
+  number: string;
+  status: RequestStatus;
+  stageName: string | null;
+  applicantName: string;
+  applicantEmail: string | null;
+  submittedAt: string | null;
+  cancelRequestedAt: string;
+  cancelReason: string | null;
+  service: { id: string; name: string };
+  company: { id: string; name: string } | null;
+  invoices: { number: string; status: InvoiceStatus; total: number }[];
+}
+
+export interface BusinessRules {
+  requests: { fastTrackSlaPercent: number; customerCanRequestCancellation: boolean; reasonRequired: boolean; maxDeferDays: number };
+  renewal: { reminderDays: number[]; graceDays: number; lateFeeCode: string; lateFeeEvery: 'MONTH' | 'DAY' | 'ONCE'; termYears: number[]; opensDaysBeforeExpiry: number; blockServicesWhenExpired: boolean };
+  amendments: { enabledTypes: string[]; oneOpenAtATime: boolean; securityApprovalFor: string[] };
+  liquidation: { noticeDays: number; clearances: string[] };
+  letters: { enabledTypes: string[]; instantTypes: string[] };
+  priceMatrix: { mode: 'PRICE_PER_FEE' | 'DISCOUNT_PERCENT' };
+  inspections: { mode: 'REQUEST_ONLY' };
+}
+
+export interface RulesResponse {
+  rules: BusinessRules;
+  defaults: BusinessRules;
+  options: { amendmentTypes: string[]; securityRoles: string[]; clearances: string[]; letterTypes: string[] };
 }
 
 // ---------------------------------------------------------------- Screenshot gaps: documents, records, risk
@@ -409,3 +471,62 @@ export interface WorkOverview {
   openTasks: TaskRow[];
   activity: { id: string; at: string; type: string; summary: string; actorName: string | null; request: { id: string; number: string; applicantName: string } }[];
 }
+
+// ------------------------------------------------------------ Phase 3: companies, customers, billing
+
+export type CompanyStatus = 'IN_FORMATION' | 'ACTIVE' | 'REJECTED' | 'SUSPENDED' | 'EXPIRED' | 'CANCELLED';
+export type InvoiceStatus = 'UNPAID' | 'PENDING_REVIEW' | 'PAID' | 'CANCELLED';
+
+export interface CompanyRow {
+  id: string; name: string; status: CompanyStatus; licenceNumber: string | null; issueDate: string | null; expiryDate: string | null;
+  formationType: string; legalForm: string | null; package: string | null; email: string | null; createdAt: string;
+  _count: { people: number; users: number; requests: number };
+}
+
+export interface FileRef { id: string; originalName: string; mimeType: string }
+
+export interface CompanyPersonRow {
+  id: string; kind: 'INDIVIDUAL' | 'CORPORATE'; roles: string[]; firstName: string | null; lastName: string | null; corporateName: string | null;
+  country: string | null; dateOfBirth: string | null; passportNumber: string | null; passportExpiry: string | null; registrationNumber: string | null;
+  email: string | null; phone: string | null; sharePercent: number | null; through: string | null;
+  files: { passport: FileRef | null; photo: FileRef | null; coi: FileRef | null };
+}
+
+export interface CompanyDetail extends Omit<CompanyRow, '_count'> {
+  nameAr: string | null; proposedNames: string[]; licenceType: string | null; shareCapital: number | null; shareCount: number | null;
+  visaQuota: number; visasRequested: number; establishmentCard: boolean; officeType: string | null; phone: string | null; address: string | null;
+  details: { business?: { description?: string; turnover?: string; sourceOfFunds?: string; website?: string }; addons?: string[] } | null;
+  activities: { id: string; code: string | null; name: string | null; isPrimary: boolean; riskLevel: string | null }[];
+  people: CompanyPersonRow[];
+  operatingCountries: string[];
+  addonNames: string[];
+  users: { id: string; role: string; invitedEmail: string | null; customer: { id: string; firstName: string; lastName: string; email: string } | null }[];
+  requests: { id: string; number: string; status: RequestStatus; submittedAt: string | null; service: { name: string } }[];
+  documents: { id: string; name: string; fileId: string; createdAt: string; verifyCode: string | null; revokedAt: string | null; requestNumber: string }[];
+  invoices: { id: string; number: string; status: InvoiceStatus; total: number; issuedAt: string; paidAt: string | null; invoiceFileId: string | null; receiptFileId: string | null }[];
+}
+
+export interface CustomerRow {
+  id: string; email: string; firstName: string; lastName: string; phone: string | null; status: 'ACTIVE' | 'INACTIVE'; lastLoginAt: string | null; createdAt: string;
+  companies: { role: string; company: { id: string; name: string } }[];
+  _count: { applications: number; requests: number };
+}
+
+export interface PaymentRow {
+  id: string; method: 'CARD' | 'BANK_TRANSFER'; status: string; amount: number; gateway: string | null; gatewayRef: string | null;
+  proofFileId: string | null; reference: string | null; reviewNote: string | null; reviewedAt: string | null; createdAt: string;
+  reviewedBy?: { id: string; firstName: string; lastName: string } | null;
+}
+
+export interface InvoiceLine { code: string; description: string; quantity: number; unitAmount: number; amount: number; vatable: boolean }
+
+export interface InvoiceRow {
+  id: string; number: string; purpose: string; status: InvoiceStatus; subtotal: number; discount: number; vatAmount: number; total: number; vatRate: string | number;
+  promoCode: string | null; issuedAt: string; paidAt: string | null; invoiceFileId: string | null; receiptFileId: string | null; lines: InvoiceLine[];
+  customer?: { id: string; firstName: string; lastName: string; email: string } | null;
+  request?: { id: string; number: string } | null;
+  payments: PaymentRow[];
+}
+
+/** System steps the workflow can run (from GET /processes/hooks). */
+export interface HookDef { key: string; label: string; description: string; on: ('stage' | 'action')[] }

@@ -2,7 +2,7 @@ import { BullModule } from '@nestjs/bullmq';
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { Prisma, RequestStatus } from '@prisma/client';
 import { Transform } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsEnum, IsIn, IsObject, IsOptional, IsString, IsUUID, Length, MaxLength, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsEmail, IsEnum, IsIn, IsObject, IsOptional, IsString, IsUUID, Length, MaxLength, ValidateIf } from 'class-validator';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { pageArgs, PageQuery } from '../common/pagination';
 import { FilesModule } from '../files/files';
@@ -48,8 +48,35 @@ class CancelDto {
   @Transform(trim) @IsString() @Length(3, 500) reason: string;
 }
 
+class ReasonDto {
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(500) reason?: string;
+}
+
+class FastTrackDto extends ReasonDto {
+  @IsBoolean() on: boolean;
+}
+
+class ReopenDto extends ReasonDto {
+  @IsString() @MaxLength(60) stageKey: string;
+}
+
+class UpdateDataDto extends ReasonDto {
+  @IsObject() data: Record<string, unknown>;
+}
+
+class DeferDto {
+  @ValidateIf((_, v) => v !== null) @IsDateString() until: string | null;
+}
+
+class DecisionDto {
+  @IsBoolean() accept: boolean;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(500) note?: string;
+}
+
+type TaskView = 'mine' | 'team' | 'unassigned' | 'future' | 'on_hold' | 'closed';
+
 class TaskQuery extends PageQuery {
-  @IsIn(['mine', 'team', 'unassigned', 'on_hold', 'closed']) view: 'mine' | 'team' | 'unassigned' | 'on_hold' | 'closed' = 'mine';
+  @IsIn(['mine', 'team', 'unassigned', 'future', 'on_hold', 'closed']) view: TaskView = 'mine';
   @IsOptional() @IsUUID() queueId?: string;
 }
 
@@ -65,7 +92,7 @@ class AssignDto {
 }
 
 const taskInclude = {
-  request: { select: { id: true, number: true, applicantName: true, status: true, service: { select: { id: true, name: true } } } },
+  request: { select: { id: true, number: true, applicantName: true, status: true, fastTrack: true, cancelRequestedAt: true, service: { select: { id: true, name: true } } } },
   queue: { select: { id: true, name: true } },
   assignee: { select: { id: true, firstName: true, lastName: true } },
 } satisfies Prisma.TaskInclude;
@@ -89,7 +116,7 @@ export class WorkQueries {
       this.prisma.request.findMany({
         where, orderBy: { createdAt: 'desc' }, ...pageArgs(q),
         select: {
-          id: true, number: true, status: true, stageKey: true, applicantName: true, applicantEmail: true, submittedAt: true, closedAt: true, createdAt: true,
+          id: true, number: true, status: true, stageKey: true, applicantName: true, applicantEmail: true, submittedAt: true, closedAt: true, createdAt: true, fastTrack: true, cancelRequestedAt: true, source: true,
           service: { select: { id: true, name: true, category: true } }, processVersion: { select: { definition: true } },
           tasks: { where: { status: { in: ['OPEN', 'ON_HOLD'] } }, select: { assignee: { select: { firstName: true, lastName: true } }, breachedAt: true } },
         },
@@ -156,6 +183,7 @@ export class WorkQueries {
     return {
       id: r.id, number: r.number, status: r.status, stageKey: r.stageKey, data, returnedFields: r.returnedFields,
       applicantName: r.applicantName, applicantEmail: r.applicantEmail, createdById: r.createdById,
+      source: r.source, companyId: r.companyId, fastTrack: r.fastTrack, cancelRequestedAt: r.cancelRequestedAt, cancelReason: r.cancelReason,
       submittedAt: r.submittedAt, closedAt: r.closedAt, createdAt: r.createdAt,
       service: r.service,
       form: r.formVersion || r.checklist
@@ -213,7 +241,11 @@ export class WorkQueries {
     const scope = await this.taskScope(user);
     const [counts, openTasks] = await Promise.all([
       this.taskCounts(user),
-      works ? this.prisma.task.findMany({ where: { status: 'OPEN', ...scope }, include: taskInclude, orderBy: [{ dueAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }], take: 8 }) : [],
+      // Same rules as the task lists: tasks moved to later stay out, fast-tracked requests come first.
+      works ? this.prisma.task.findMany({
+        where: { status: 'OPEN', ...scope, AND: [{ OR: [{ deferredUntil: null }, { deferredUntil: { lte: new Date() } }] }] },
+        include: taskInclude, orderBy: [{ request: { fastTrack: 'desc' } }, { dueAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }], take: 8,
+      }) : [],
     ]);
     const where: Prisma.RequestEventWhereInput = { type: { notIn: ['task_created'] } };
     if (!seeAll) where.request = { tasks: { some: { OR: [{ assigneeId: user.id }, scope] } } };
@@ -237,10 +269,13 @@ export class WorkQueries {
 
   async listTasks(q: TaskQuery, user: AuthUser) {
     const scope = await this.taskScope(user);
-    const views: Record<TaskQuery['view'], Prisma.TaskWhereInput> = {
-      mine: { status: 'OPEN', assigneeId: user.id },
-      team: { status: 'OPEN', ...scope },
-      unassigned: { status: 'OPEN', assigneeId: null, ...scope },
+    const now = new Date();
+    const due: Prisma.TaskWhereInput = { OR: [{ deferredUntil: null }, { deferredUntil: { lte: now } }] };
+    const views: Record<TaskView, Prisma.TaskWhereInput> = {
+      mine: { status: 'OPEN', assigneeId: user.id, ...due },
+      team: { status: 'OPEN', ...scope, AND: [due] },
+      unassigned: { status: 'OPEN', assigneeId: null, ...scope, AND: [due] },
+      future: { status: 'OPEN', deferredUntil: { gt: now }, OR: [{ assigneeId: user.id }, scope] },
       on_hold: { status: 'ON_HOLD', OR: [{ assigneeId: user.id }, scope] },
       closed: { status: 'COMPLETED', OR: [{ completedById: user.id }, scope] },
     };
@@ -251,7 +286,9 @@ export class WorkQueries {
         q.search ? { OR: [{ name: { contains: q.search, mode: 'insensitive' } }, { request: { number: { contains: q.search, mode: 'insensitive' } } }, { request: { applicantName: { contains: q.search, mode: 'insensitive' } } }] } : {},
       ],
     };
-    const orderBy: Prisma.TaskOrderByWithRelationInput[] = q.view === 'closed' ? [{ completedAt: 'desc' }] : [{ dueAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }];
+    const orderBy: Prisma.TaskOrderByWithRelationInput[] = q.view === 'closed'
+      ? [{ completedAt: 'desc' }]
+      : q.view === 'future' ? [{ deferredUntil: 'asc' }] : [{ request: { fastTrack: 'desc' } }, { dueAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }];
     const [items, total] = await this.prisma.$transaction([
       this.prisma.task.findMany({ where, include: taskInclude, orderBy, ...pageArgs(q) }),
       this.prisma.task.count({ where }),
@@ -261,14 +298,43 @@ export class WorkQueries {
 
   async taskCounts(user: AuthUser) {
     const scope = await this.taskScope(user);
-    const [mine, team, unassigned, onHold, overdue] = await Promise.all([
-      this.prisma.task.count({ where: { status: 'OPEN', assigneeId: user.id } }),
-      this.prisma.task.count({ where: { status: 'OPEN', ...scope } }),
-      this.prisma.task.count({ where: { status: 'OPEN', assigneeId: null, ...scope } }),
+    const now = new Date();
+    const due: Prisma.TaskWhereInput = { OR: [{ deferredUntil: null }, { deferredUntil: { lte: now } }] };
+    const [mine, team, unassigned, future, onHold, overdue] = await Promise.all([
+      this.prisma.task.count({ where: { status: 'OPEN', assigneeId: user.id, ...due } }),
+      this.prisma.task.count({ where: { status: 'OPEN', ...scope, AND: [due] } }),
+      this.prisma.task.count({ where: { status: 'OPEN', assigneeId: null, ...scope, AND: [due] } }),
+      this.prisma.task.count({ where: { status: 'OPEN', deferredUntil: { gt: now }, OR: [{ assigneeId: user.id }, scope] } }),
       this.prisma.task.count({ where: { status: 'ON_HOLD', OR: [{ assigneeId: user.id }, scope] } }),
-      this.prisma.task.count({ where: { status: 'OPEN', assigneeId: user.id, dueAt: { lt: new Date() } } }),
+      this.prisma.task.count({ where: { status: 'OPEN', assigneeId: user.id, dueAt: { lt: now } } }),
     ]);
-    return { mine, team, unassigned, onHold, overdue };
+    return { mine, team, unassigned, future, onHold, overdue };
+  }
+
+  /** The cancellation queue: customer requests to cancel, oldest first. */
+  async cancellations(q: PageQuery) {
+    const where: Prisma.RequestWhereInput = {
+      cancelRequestedAt: { not: null }, status: { in: ['IN_PROGRESS', 'NEED_MORE_INFO'] },
+      OR: q.search ? [{ number: { contains: q.search, mode: 'insensitive' } }, { applicantName: { contains: q.search, mode: 'insensitive' } }] : undefined,
+    };
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.request.findMany({
+        where, orderBy: { cancelRequestedAt: 'asc' }, ...pageArgs(q),
+        select: {
+          id: true, number: true, status: true, stageKey: true, applicantName: true, applicantEmail: true, submittedAt: true, cancelRequestedAt: true, cancelReason: true,
+          service: { select: { id: true, name: true } }, company: { select: { id: true, name: true } }, processVersion: { select: { definition: true } },
+        },
+      }),
+      this.prisma.request.count({ where }),
+    ]);
+    const invoices = await this.prisma.invoice.findMany({ where: { requestId: { in: rows.map((r) => r.id) }, status: { not: 'CANCELLED' } }, select: { requestId: true, number: true, status: true, total: true } });
+    return {
+      items: rows.map(({ processVersion, ...r }) => ({
+        ...r, stageName: stageOf(processVersion.definition as unknown as ProcessDefinition, r.stageKey)?.name ?? null,
+        invoices: invoices.filter((i) => i.requestId === r.id).map(({ requestId: _r, ...i }) => i),
+      })),
+      total, page: q.page, pageSize: q.pageSize,
+    };
   }
 
   /** Staff who could take a task: members of its queue, with their open load and leave status. */
@@ -295,8 +361,52 @@ export class RequestsController {
     return this.queries.listRequests(q, user);
   }
 
+  @Get('cancellations')
+  @RequirePermissions('requests.cancel')
+  cancellations(@Query() q: PageQuery) {
+    return this.queries.cancellations(q);
+  }
+
   @Get(':id')
   get(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.queries.getRequest(id, user);
+  }
+
+  @Get(':id/reopen-stages')
+  @RequirePermissions('requests.update')
+  reopenStages(@Param('id', ParseUUIDPipe) id: string) {
+    return this.engine.reopenableStages(id);
+  }
+
+  @Post(':id/reopen')
+  @HttpCode(200)
+  @RequirePermissions('requests.update')
+  async reopen(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ReopenDto, @CurrentUser() user: AuthUser) {
+    await this.engine.reopenStage(id, dto.stageKey, dto.reason, user);
+    return this.queries.getRequest(id, user);
+  }
+
+  @Post(':id/fast-track')
+  @HttpCode(200)
+  @RequirePermissions('requests.update')
+  async fastTrack(@Param('id', ParseUUIDPipe) id: string, @Body() dto: FastTrackDto, @CurrentUser() user: AuthUser) {
+    await this.engine.setFastTrack(id, dto.on, dto.reason, user);
+    return this.queries.getRequest(id, user);
+  }
+
+  @Post(':id/answers')
+  @HttpCode(200)
+  @RequirePermissions('requests.update')
+  async updateAnswers(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateDataDto, @CurrentUser() user: AuthUser) {
+    await this.engine.updateData(id, dto.data, dto.reason, user);
+    return this.queries.getRequest(id, user);
+  }
+
+  @Post(':id/cancellation')
+  @HttpCode(200)
+  @RequirePermissions('requests.cancel')
+  async decideCancellation(@Param('id', ParseUUIDPipe) id: string, @Body() dto: DecisionDto, @CurrentUser() user: AuthUser) {
+    await this.engine.decideCancellation(id, dto.accept, dto.note, user);
     return this.queries.getRequest(id, user);
   }
 
@@ -396,6 +506,24 @@ export class TasksController {
   @HttpCode(204)
   assign(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AssignDto, @CurrentUser() user: AuthUser) {
     return this.engine.assign(id, dto.userId, user);
+  }
+
+  @Post(':id/hold')
+  @HttpCode(204)
+  hold(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ReasonDto, @CurrentUser() user: AuthUser) {
+    return this.engine.holdTask(id, dto.reason, user);
+  }
+
+  @Post(':id/resume')
+  @HttpCode(204)
+  resume(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.engine.resumeTask(id, user);
+  }
+
+  @Post(':id/defer')
+  @HttpCode(204)
+  defer(@Param('id', ParseUUIDPipe) id: string, @Body() dto: DeferDto, @CurrentUser() user: AuthUser) {
+    return this.engine.deferTask(id, dto.until ? new Date(dto.until) : null, user);
   }
 
   @Post(':id/complete')

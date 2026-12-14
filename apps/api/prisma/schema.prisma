@@ -506,6 +506,11 @@ model Request {
   /// FORM: data follows the service's form. FORMATION: data is a snapshot of a formation application,
   /// validated and kept by the formation module (no form version).
   source           String         @default("FORM")
+  /// Fast track: SLA timers run shorter (Business rules → fast track SLA %) and tasks sort first.
+  fastTrack        Boolean        @default(false)
+  /// The customer asked to cancel; staff accept or decline it from the cancellation queue.
+  cancelRequestedAt DateTime?
+  cancelReason     String?
   submittedAt      DateTime?
   closedAt         DateTime?
   createdAt        DateTime       @default(now())
@@ -549,8 +554,13 @@ model Task {
   slaHours      Int?
   dueAt         DateTime?
   breachedAt    DateTime?
-  /// Time spent waiting for the applicant is not counted against the SLA.
+  /// Time on hold is not counted against the SLA.
   heldAt        DateTime?
+  /// Who the task waits for while ON_HOLD: APPLICANT (need more info) or STAFF (put on hold by staff).
+  holdKind      String     @default("APPLICANT")
+  holdReason    String?
+  /// "Do later": the task stays open but moves to the Future tab until this time.
+  deferredUntil DateTime?
   outcome       String?
   comment       String?
   completedById String?    @db.Uuid
@@ -562,6 +572,7 @@ model Task {
   @@index([tenantId, status, queueId])
   @@index([requestId])
   @@index([tenantId, status, dueAt])
+  @@index([tenantId, status, deferredUntil])
 }
 
 /// The request's activity log, shown on the request page.

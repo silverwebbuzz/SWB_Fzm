@@ -48,6 +48,7 @@ export const SYSTEM_MASTER_TYPES: SystemMasterType[] = [
       { key: 'approvalAuthorityId', label: 'Approval authority', labelAr: 'جهة الموافقة', type: 'reference', refType: 'approval_authority' },
       { key: 'riskLevel', label: 'Risk level', labelAr: 'مستوى المخاطر', type: 'select', options: RISK, inList: true },
       { key: 'description', label: 'Description', labelAr: 'الوصف', type: 'textarea' },
+      { key: 'notOnline', label: 'Not available online', labelAr: 'غير متاح عبر البوابة', type: 'boolean', help: 'Customers see it but cannot choose it in the portal; it needs a request to staff.' },
     ],
   },
   {
@@ -57,6 +58,7 @@ export const SYSTEM_MASTER_TYPES: SystemMasterType[] = [
       { key: 'maxShareholders', label: 'Maximum shareholders', type: 'number', min: 1, inList: true },
       { key: 'corporateShareholders', label: 'Corporate shareholders allowed', type: 'boolean', inList: true },
       { key: 'riskLevel', label: 'Risk level', labelAr: 'مستوى المخاطر', type: 'select', options: RISK, inList: true },
+      { key: 'description', label: 'Description for customers', labelAr: 'الوصف للعملاء', type: 'textarea' },
     ],
   },
   {

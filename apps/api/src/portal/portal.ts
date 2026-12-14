@@ -1,5 +1,5 @@
 import {
-  BadRequestException, Body, Controller, Delete, Get, HttpCode, Injectable, Logger, Module, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res,
+  BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, Injectable, Logger, Module, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res,
   UploadedFile, UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -25,7 +25,8 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PlatformPrisma, PrismaService } from '../prisma/prisma.service';
 import { ProcessDefinition } from '../processes/definition';
 import { TenantsModule, TenantsService } from '../tenants/tenants';
-import { stageOf } from '../workflow/engine';
+import { RulesService } from '../tenants/rules';
+import { stageOf, WorkflowEngine } from '../workflow/engine';
 import { WorkflowModule } from '../workflow/requests';
 import { CustomerLoginError, CustomersService } from './customers';
 
@@ -80,6 +81,10 @@ class InviteDto {
   @IsEnum(CompanyUserRole) role: CompanyUserRole;
 }
 
+class CancelRequestDto {
+  @Transform(trim) @IsString() @Length(5, 500) reason: string;
+}
+
 class EnquiryDto {
   @IsUUID() enquiryTypeId: string;
   @Transform(trim) @IsString() @Length(3, 160) subject: string;
@@ -102,6 +107,7 @@ export class PortalQueries {
     private readonly tenants: TenantsService,
     private readonly notifications: NotificationsService,
     private readonly audit: AuditService,
+    private readonly rules: RulesService,
   ) {}
 
   /** Requests the customer raised, or of companies they belong to. */
@@ -158,6 +164,7 @@ export class PortalQueries {
       if (!labels.includes(l)) labels.push(l);
     }
     const current = stageOf(def, r.stageKey);
+    const cancellable = (await this.rules.get()).requests.customerCanRequestCancellation && r.customerId === customer.id && ['IN_PROGRESS', 'NEED_MORE_INFO'].includes(r.status) && !r.cancelRequestedAt;
     return {
       id: r.id, number: r.number, status: r.status, statusLabel: this.label(def, r.stageKey, r.status), source: r.source,
       service: r.service, company: r.company, submittedAt: r.submittedAt, closedAt: r.closedAt, createdAt: r.createdAt,
@@ -165,6 +172,7 @@ export class PortalQueries {
       returnedComment: lastReturn ? ((lastReturn.data as { comment?: string } | null)?.comment ?? null) : null,
       documents: r.status === 'COMPLETED' ? r.documents.map((d) => ({ id: d.id, name: d.name, fileId: d.fileId, createdAt: d.createdAt, verifyCode: d.verifyCode })) : [],
       invoices,
+      cancelRequestedAt: r.cancelRequestedAt, cancelReason: r.cancelReason,
       applicationId: app && app.customerId === customer.id ? app.id : null,
       events: events
         // Several back-office stages can share one customer label: show the change of label once.
@@ -180,6 +188,7 @@ export class PortalQueries {
         amend: r.status === 'NEED_MORE_INFO' && !!app && app.customerId === customer.id && !unpaid,
         pay: !!unpaid && !CLOSED.includes(r.status),
         payInvoiceId: unpaid?.id ?? null,
+        cancel: cancellable,
       },
     };
   }
@@ -378,6 +387,7 @@ export class PortalController {
     private readonly formation: FormationService,
     private readonly billing: BillingService,
     private readonly files: FilesService,
+    private readonly engine: WorkflowEngine,
   ) {}
 
   @Get('me') me(@CurrentCustomer() c: AuthCustomer) { return this.customers.me(c); }
@@ -426,6 +436,15 @@ export class PortalController {
   // Requests
   @Get('requests') requests(@Query() q: RequestQuery, @CurrentCustomer() c: AuthCustomer) { return this.queries.requests(q, c); }
   @Get('requests/:id') request(@Param('id', ParseUUIDPipe) id: string, @CurrentCustomer() c: AuthCustomer) { return this.queries.request(id, c); }
+
+  @Post('requests/:id/cancellation')
+  @HttpCode(200)
+  async requestCancellation(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CancelRequestDto, @CurrentCustomer() c: AuthCustomer) {
+    const r = await this.queries.request(id, c);
+    if (!r.can.cancel) throw new ForbiddenException(r.cancelRequestedAt ? 'You have already asked to cancel this request' : 'This request cannot be cancelled online');
+    await this.engine.requestCancellation(id, dto.reason, { kind: 'CUSTOMER', id: c.id, name: `${c.firstName} ${c.lastName}`, email: c.email });
+    return this.queries.request(id, c);
+  }
 
   // Companies and their users
   @Get('companies') companies(@CurrentCustomer() c: AuthCustomer) { return this.queries.companies(c); }

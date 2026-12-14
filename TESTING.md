@@ -1,10 +1,11 @@
-# Test checklist: back office (Phases 1 and 2)
+# Test checklist: back office and customer portal (Phases 1–3)
 
-**Scope:** everything built in Phase 1 (sections 1–11) and Phase 2 (sections 12–28). Sections 22–28 cover the screens added after comparing with the reference admin screenshots. Tick each item as you test it.
+**Scope:** everything built in Phase 1 (sections 1–11), Phase 2 (sections 12–28) and Phase 3 (sections 29–38). Sections 22–28 cover the screens added after comparing with the reference admin screenshots. Tick each item as you test it.
 
 **Before you start**
 - Run `docker compose up --build` and wait until http://localhost:3100 loads.
 - Back office: http://localhost:3100. Sign in as `admin@swb.local` / `Admin@12345` (Super Admin).
+- Customer portal: http://localhost:3200. Sign in as `customer@swb.local` / `Customer@12345`.
 - Mailpit (every email lands here): http://localhost:8125
 - Keycloak admin: http://localhost:8180/admin (`kcadmin` / `kcadmin_local_pw`)
 - To start again from empty data: `docker compose down -v`, then `docker compose up --build`.
@@ -302,13 +303,103 @@ Create a test role with only **Dashboard** + **Staff users → see**, give it to
 
 ---
 
+# Phase 3: company formation
+
+**Exit test:** a customer forms a company on the portal, pays, and downloads documents that verify by QR code, while staff run every step from their task queues. Sections 29–38 walk through that in order.
+
+**Before you start**
+- Use one normal window for the back office (http://localhost:3100, `admin@swb.local`) and a private window for the portal (http://localhost:3200, `customer@swb.local`).
+- Test card payments use the built-in test gateway: no real card is charged.
+- Settings → Billing: set VAT rate 5, a TRN and bank details, so invoices and the bank transfer screen show them.
+
+## 29. Portal sign-in and shell
+
+- [ ] Open http://localhost:3200/dashboard while signed out: you are sent to the portal sign-in page.
+- [ ] Sign in through Keycloak (customer account): you land on the dashboard.
+- [ ] Top menu: Dashboard, New company, Requests, Companies, Invoices, Help. Language switch, dark mode and the account menu work.
+- [ ] Switch to Arabic: the page turns right-to-left and every label is in Arabic.
+- [ ] /verify and /pay/return open without signing in.
+
+## 30. Formation wizard
+
+- [ ] New company → Start: the wizard opens with 14 steps in the side list.
+- [ ] Each step saves when you press Continue. Close the tab, come back from Dashboard → "Continue": you are on the same step with your answers kept.
+- [ ] Package: choose one; the quote on the right updates.
+- [ ] Activities: search, add up to the package limit, set one as main. Extra activities add a fee.
+- [ ] Company: a restricted name (for example containing "Bank") shows an error under the field; a free name shows "Available".
+- [ ] Share capital and share count are required and must be positive.
+- [ ] Visas, immigration card and office: the choices change the quote.
+- [ ] People: add a shareholder with passport upload; the same person can be manager, director and beneficial owner without typing them again.
+- [ ] Shares must add up to 100%; otherwise the step shows the error.
+- [ ] Add a corporate shareholder with its certificate of incorporation and a beneficial owner who owns through it.
+- [ ] Business and add-ons: fill in; add-ons appear on the quote.
+- [ ] Review: every step is summarised with Edit links. A promo code (`WELCOME10`) reduces the total; a wrong code shows an error.
+- [ ] A step left incomplete is listed on Review and blocks checkout.
+
+## 31. Paying by card
+
+- [ ] Review → Pay: an invoice is issued (INV-…). Choose Card: you go to the test gateway page.
+- [ ] Choose "Pay now": you return to the portal, which shows "Payment received", and the application becomes a request (REQ-…) in Name review.
+- [ ] Choose "Decline" on another application: the portal says the payment failed and you can try again.
+- [ ] Invoices page: the invoice is Paid, with Invoice PDF and Receipt PDF downloads.
+
+## 32. Paying by bank transfer
+
+- [ ] On another application, choose Bank transfer: the bank details from Settings are shown.
+- [ ] Submitting without a proof file shows "Upload the transfer proof".
+- [ ] Upload a PDF proof: the invoice shows "Transfer to check" and the request goes to Name review.
+- [ ] In the back office, "Verify the payment" waits in the Finance queue. "Transfer not received" sends the request back to the customer as "Action needed"; the invoice is Unpaid again.
+- [ ] The customer uploads a new proof; staff choose "Payment received": the invoice is Paid and the request moves on.
+
+## 33. Back office stages
+
+- [ ] Requests: the formation request shows the stages Name booking → Payment review → CS0 verification → Security approval → Under process → Documents issued → Completed.
+- [ ] The request page shows the company application (names, people with passport links, activities with risk) and a Billing card with the invoice and payments.
+- [ ] Name booking "Name approved" moves on. For a card payment, "Verify the payment" completes by itself.
+- [ ] CS0 verification "Ask the applicant" with a comment: the customer sees "Action needed", edits a person in the wizard and resubmits; the request returns to CS0 with the new data.
+- [ ] Security approval "Reject": the request ends Rejected and the company shows Rejected.
+- [ ] Under process "Issue the licence": the company becomes Active with a licence number (SWB-YYYY-NNNNN), issue and expiry dates.
+- [ ] Documents issued: five PDFs are generated (Commercial licence, Certificate of Formation, Memorandum of Association, Share register, Lease agreement). "Release to the customer" completes the request.
+
+## 34. Documents and QR verification
+
+- [ ] Portal → Companies → the company → Documents: all five documents download as PDFs in black and white with the SWB logo and a QR code.
+- [ ] Scan the QR code (or open /verify/CODE): the page shows the document is valid with the company and licence number.
+- [ ] /verify with a wrong code says no document has this code.
+
+## 35. Portal requests, companies and help
+
+- [ ] Requests: filter by status; open a request to see its progress and the history (staff-only notes are not shown).
+- [ ] Companies → company: overview, people, activities, documents, invoices and users tabs.
+- [ ] Users tab: invite a user by email; remove them again.
+- [ ] Profile: change language and email preferences; reload: kept.
+- [ ] Help: FAQ, tutorials, contacts and bank details show; send an enquiry and find the email in Mailpit.
+
+## 36. Back office: companies, customers, invoices
+
+- [ ] Companies: list with status filter and search by name, licence or email. Open one: profile, people with KYC files, activities, issued documents, invoices and portal users.
+- [ ] Customers: search; "Deactivate" signs the customer out of the portal at once and stops them signing in. "Reactivate" lets them sign in again.
+- [ ] Invoices: status filter and search by number or promo code. Click a row: lines, discount, VAT, total, PDFs and payments.
+
+## 37. Process system steps
+
+- [ ] Processes → "Company new": decisions and stages list their system steps (payment.confirm, payment.reject, company.activate, company.reject) with a description.
+- [ ] Remove a system step in a new draft and validate: the process still validates; put it back before publishing.
+
+## 38. Settings: billing
+
+- [ ] Settings → Billing: VAT rate, TRN, bank details and portal address save and reload.
+- [ ] A new invoice uses the VAT rate; the bank transfer screen on the portal shows the bank details.
+
+---
+
 ## Not built yet (do not test)
 
-- Companies, reports, chained processes (one service runs one process), and a "Future" tab for tasks.
+- Reports, chained processes (one service runs one process), and a "Future" tab for tasks.
 - Sending WhatsApp messages: they are prepared and logged only.
-- Customer and partner portals, payments, visas, integrations (UAE PASS, banks, World-Check, GDRFA, MOFA, Zoho, payment gateway, SMS, Adobe Sign).
+- Partner portal, visas, other portal services (only company formation is offered), a real card gateway (the test gateway stands in), integrations (UAE PASS, banks, World-Check, GDRFA, MOFA, Zoho, SMS, Adobe Sign).
 - Risk scores are not yet applied to requests automatically: the calculator shows the result; scoring on real companies and visas comes with those records (Phases 4–5) and screening with World-Check (Phase 7).
-- Record fields appear on company and employee records once those records exist (Phases 4–5). Initial processes are used by the customer portal (Phase 3).
+- Record fields appear on company and employee records once those records exist (Phases 4–5). 
 - Enforcement (violations, schedules, reports), IDN process mapping, meeting bookings, CMS pages and the integration settings tiles are in later phases.
 - Real client IP addresses in the audit log. Locally it shows the admin container's IP.
 

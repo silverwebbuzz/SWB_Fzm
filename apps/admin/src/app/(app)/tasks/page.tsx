@@ -1,7 +1,7 @@
 'use client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Hand, ListTodo, Search } from 'lucide-react';
+import { Hand, ListTodo, Search, Zap } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Suspense, useMemo, useState } from 'react';
@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import { DataTable } from '@/components/common/data-table';
 import { EmptyState, PageHeader } from '@/components/common/page-header';
 import { Due } from '@/components/work/badges';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/controls';
@@ -20,9 +21,9 @@ import type { Page, Queue, TaskCounts, TaskRow } from '@/lib/types';
 import { fullName } from '@/lib/utils';
 import { useDebounced } from '@/lib/use-debounce';
 
-type View = 'mine' | 'team' | 'unassigned' | 'on_hold' | 'closed';
+type View = 'mine' | 'team' | 'unassigned' | 'future' | 'on_hold' | 'closed';
 const VIEWS: { key: View; count?: keyof TaskCounts }[] = [
-  { key: 'mine', count: 'mine' }, { key: 'team', count: 'team' }, { key: 'unassigned', count: 'unassigned' }, { key: 'on_hold', count: 'onHold' }, { key: 'closed' },
+  { key: 'mine', count: 'mine' }, { key: 'team', count: 'team' }, { key: 'unassigned', count: 'unassigned' }, { key: 'future', count: 'future' }, { key: 'on_hold', count: 'onHold' }, { key: 'closed' },
 ];
 
 function Tasks() {
@@ -55,7 +56,13 @@ function Tasks() {
     {
       id: 'request', header: t('col.request'),
       cell: ({ row: { original: r } }) => (
-        <div><p className="font-mono text-sm font-medium">{r.request.number}</p><p className="text-xs text-muted-foreground">{r.request.service.name}</p></div>
+        <div>
+          <p className="flex flex-wrap items-center gap-1.5 font-mono text-sm font-medium">{r.request.number}
+            {r.request.fastTrack ? <Badge className="font-sans"><Zap className="size-3" />{t('fastTrackBadge')}</Badge> : null}
+            {r.request.cancelRequestedAt ? <Badge variant="outline" className="font-sans">{t('cancelAskedBadge')}</Badge> : null}
+          </p>
+          <p className="text-xs text-muted-foreground">{r.request.service.name}</p>
+        </div>
       ),
     },
     { id: 'task', header: t('col.task'), cell: ({ row: { original: r } }) => <div><p className="font-medium">{r.name}</p><p className="text-xs text-muted-foreground">{r.queue?.name ?? '—'}</p></div> },
@@ -63,7 +70,11 @@ function Tasks() {
     { id: 'assignee', header: t('col.assignee'), cell: ({ row: { original: r } }) => (r.assignee ? fullName(r.assignee) : <span className="text-muted-foreground">{t('unassigned')}</span>) },
     view === 'closed'
       ? { id: 'done', header: t('col.completed'), cell: ({ row: { original: r } }) => (r.completedAt ? <span className="text-sm">{dateTime(r.completedAt)}</span> : '—') }
-      : { id: 'due', header: t('col.due'), cell: ({ row: { original: r } }) => <Due dueAt={r.dueAt} /> },
+      : view === 'future'
+        ? { id: 'later', header: t('col.later'), cell: ({ row: { original: r } }) => (r.deferredUntil ? <span className="text-sm">{dateTime(r.deferredUntil)}</span> : '—') }
+        : view === 'on_hold'
+          ? { id: 'hold', header: t('col.holdReason'), cell: ({ row: { original: r } }) => <span className="text-sm">{r.holdKind === 'STAFF' ? r.holdReason ?? '—' : t('waitingApplicant')}</span> }
+          : { id: 'due', header: t('col.due'), cell: ({ row: { original: r } }) => <Due dueAt={r.dueAt} /> },
     {
       id: 'actions', header: '', size: 90,
       cell: ({ row: { original: r } }) => (view === 'unassigned' ? (

@@ -9,6 +9,7 @@ import { currentContext, requireTenantId } from '../common/request-context';
 import { config } from '../config/config';
 import { PlatformPrisma, PrismaService } from '../prisma/prisma.service';
 import { DEFAULT_CALENDAR, WorkCalendar } from './calendar';
+import { RulesController, RulesService } from './rules';
 
 export interface TenantSettings {
   timezone: string;
@@ -245,5 +246,5 @@ export class TenantController {
   }
 }
 
-@Module({ controllers: [TenantController], providers: [TenantsService], exports: [TenantsService] })
+@Module({ controllers: [TenantController, RulesController], providers: [TenantsService, RulesService], exports: [TenantsService, RulesService] })
 export class TenantsModule {}

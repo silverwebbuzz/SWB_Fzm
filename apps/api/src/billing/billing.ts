@@ -51,6 +51,7 @@ export class BillingService implements OnModuleInit {
   ) {}
 
   onModuleInit() {
+    this.hooks.onCancel((tx, request) => this.onRequestCancelled(tx, request.id));
     this.hooks.register({
       key: 'payment.confirm', on: ['action'],
       label: 'Confirm the payment',
@@ -79,6 +80,21 @@ export class BillingService implements OnModuleInit {
         await tx.invoice.update({ where: { id: invoice.id }, data: { status: 'UNPAID' } });
       },
     });
+  }
+
+  /** When a request is cancelled: unpaid invoices are cancelled; a paid one is noted for a refund (refunds arrive with full billing). */
+  private async onRequestCancelled(tx: TenantTx, requestId: string): Promise<string[]> {
+    const notes: string[] = [];
+    for (const inv of await tx.invoice.findMany({ where: { requestId, status: { not: 'CANCELLED' } } })) {
+      if (inv.status === 'PAID') {
+        notes.push(`${inv.number} was paid (${aed(inv.total)}): arrange the refund`);
+        continue;
+      }
+      await tx.payment.updateMany({ where: { invoiceId: inv.id, status: 'PENDING' }, data: { status: 'REJECTED', reviewedAt: new Date(), reviewNote: 'Request cancelled' } });
+      await tx.invoice.update({ where: { id: inv.id }, data: { status: 'CANCELLED' } });
+      notes.push(`${inv.number} cancelled (${aed(inv.total)} unpaid)`);
+    }
+    return notes;
   }
 
   onFunds(purpose: string, handler: FundsHandler) {
@@ -231,7 +247,7 @@ export class BillingService implements OnModuleInit {
       OR: q.search ? [{ number: { contains: q.search, mode: 'insensitive' } }, { promoCode: { contains: q.search, mode: 'insensitive' } }] : undefined,
     };
     const [items, total] = await this.prisma.$transaction([
-      this.prisma.invoice.findMany({ where, orderBy: { issuedAt: 'desc' }, ...pageArgs(q), include: { payments: { orderBy: { createdAt: 'desc' }, take: 1, select: { method: true, status: true } } } }),
+      this.prisma.invoice.findMany({ where, orderBy: { issuedAt: 'desc' }, ...pageArgs(q), include: { payments: { orderBy: { createdAt: 'desc' } } } }),
       this.prisma.invoice.count({ where }),
     ]);
     const customers = await this.prisma.customerUser.findMany({ where: { id: { in: items.map((i) => i.customerId).filter((x): x is string => !!x) } }, select: { id: true, firstName: true, lastName: true, email: true } });

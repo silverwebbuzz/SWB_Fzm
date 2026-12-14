@@ -569,7 +569,19 @@
     "payments": "Invoices",
     "invoicePdf": "Invoice",
     "receiptPdf": "Receipt",
-    "viewApplication": "View the application"
+    "viewApplication": "View the application",
+    "cancel": {
+      "button": "Request cancellation",
+      "title": "Cancel {number}?",
+      "body": "We will review your request and let you know. Fees already paid are refunded according to our refund policy.",
+      "reason": "Why do you want to cancel?",
+      "reasonHint": "At least 5 characters.",
+      "keep": "Keep the request",
+      "send": "Send request",
+      "sent": "Cancellation request sent",
+      "pendingTitle": "You asked to cancel this request",
+      "pendingBody": "Sent on {date}. We will let you know our decision."
+    }
   },
   "companies": {
     "title": "Companies",

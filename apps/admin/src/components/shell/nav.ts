@@ -1,5 +1,5 @@
 import {
-  BarChart3, Boxes, Building2, CalendarOff, Database, FileText, FolderCheck, FormInput, Inbox, LayoutDashboard, ListTodo, Route, Rows3, ScrollText, Settings, ShieldAlert, ShieldCheck, TableProperties, Users, Workflow,
+  Ban, BarChart3, Boxes, Building2, Contact, Gavel, Receipt, CalendarOff, Database, FileText, FolderCheck, FormInput, Inbox, LayoutDashboard, ListTodo, Route, Rows3, ScrollText, Settings, ShieldAlert, ShieldCheck, TableProperties, Users, Workflow,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -26,7 +26,10 @@ export const NAV: NavSection[] = [
     items: [
       { key: 'tasks', href: '/tasks', icon: ListTodo, permission: 'tasks.work' },
       { key: 'requests', href: '/requests', icon: Inbox, anyOf: ['requests.view', 'requests.create'] },
-      { key: 'companies', href: '/companies', icon: Building2, soon: true },
+      { key: 'cancellations', href: '/cancellations', icon: Ban, permission: 'requests.cancel' },
+      { key: 'companies', href: '/companies', icon: Building2, permission: 'companies.view' },
+      { key: 'customers', href: '/customers', icon: Contact, permission: 'customers.view' },
+      { key: 'invoices', href: '/invoices', icon: Receipt, permission: 'billing.view' },
     ],
   },
   {
@@ -49,6 +52,7 @@ export const NAV: NavSection[] = [
       { key: 'masters', href: '/masters', icon: Database, permission: 'masters.view' },
       { key: 'recordFields', href: '/record-fields', icon: TableProperties, permission: 'masters.view' },
       { key: 'templates', href: '/templates', icon: FileText, permission: 'templates.view' },
+      { key: 'rules', href: '/rules', icon: Gavel, permission: 'settings.manage' },
       { key: 'settings', href: '/settings', icon: Settings, permission: 'settings.manage' },
     ],
   },

@@ -45,7 +45,14 @@ function Requests() {
   const columns = useMemo<ColumnDef<RequestRow, unknown>[]>(() => [
     { id: 'number', header: t('col.request'), cell: ({ row: { original: r } }) => <div><p className="font-mono text-sm font-medium">{r.number}</p><p className="text-xs text-muted-foreground">{r.service.name}</p></div> },
     { id: 'applicant', header: t('col.applicant'), cell: ({ row: { original: r } }) => <div><p>{r.applicantName}</p>{r.applicantEmail ? <p className="text-xs text-muted-foreground">{r.applicantEmail}</p> : null}</div> },
-    { id: 'status', header: t('col.status'), cell: ({ row: { original: r } }) => <div className="flex flex-col gap-1"><RequestStatusBadge status={r.status} />{r.overdue ? <Badge variant="outline">{t('overdue')}</Badge> : null}</div> },
+    { id: 'status', header: t('col.status'), cell: ({ row: { original: r } }) => (
+      <div className="flex flex-col items-start gap-1">
+        <RequestStatusBadge status={r.status} />
+        {r.overdue ? <Badge variant="outline">{t('overdue')}</Badge> : null}
+        {r.fastTrack ? <Badge>{t('fastTrackBadge')}</Badge> : null}
+        {r.cancelRequestedAt && (r.status === 'IN_PROGRESS' || r.status === 'NEED_MORE_INFO') ? <Badge variant="outline">{t('cancelAskedBadge')}</Badge> : null}
+      </div>
+    ) },
     { id: 'stage', header: t('col.stage'), cell: ({ row: { original: r } }) => <div><p className="text-sm">{r.stageName ?? '—'}</p>{r.assignees.length ? <p className="text-xs text-muted-foreground">{r.assignees.join(', ')}</p> : null}</div> },
     { id: 'submitted', header: t('col.submitted'), cell: ({ row: { original: r } }) => <span className="text-sm">{r.submittedAt ? dateTime(r.submittedAt) : '—'}</span> },
   ], [t, dateTime]);

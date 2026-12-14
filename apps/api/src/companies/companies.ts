@@ -49,8 +49,9 @@ export class CompaniesService {
     if (!c) throw new NotFoundException('Company not found');
     const details = c.details as { business?: { countryIds?: string[] }; addons?: string[] };
     const ids = [c.legalFormId, c.packageId, ...c.activities.map((a) => a.activityId), ...c.people.map((p) => p.countryId), ...(details.business?.countryIds ?? [])].filter((x): x is string => !!x);
-    const [items, requests, documents, invoices, files] = await Promise.all([
+    const [items, addons, requests, documents, invoices, files] = await Promise.all([
       this.prisma.masterItem.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, name: true, attributes: true } }),
+      this.prisma.masterItem.findMany({ where: { typeKey: 'fee', code: { in: details.addons ?? [] } }, select: { code: true, name: true } }),
       this.prisma.request.findMany({ where: { companyId: id }, orderBy: { createdAt: 'desc' }, select: { id: true, number: true, status: true, submittedAt: true, service: { select: { name: true } } } }),
       this.prisma.generatedDocument.findMany({ where: { request: { companyId: id } }, orderBy: { createdAt: 'desc' }, include: { request: { select: { number: true } } } }),
       this.prisma.invoice.findMany({ where: { companyId: id }, orderBy: { issuedAt: 'desc' }, select: { id: true, number: true, status: true, total: true, issuedAt: true, paidAt: true, invoiceFileId: true, receiptFileId: true } }),
@@ -75,6 +76,7 @@ export class CompaniesService {
         };
       }),
       operatingCountries: (details.business?.countryIds ?? []).map((x) => name(x)).filter(Boolean),
+      addonNames: (details.addons ?? []).map((code) => addons.find((a) => a.code === code)?.name ?? code),
       requests, documents: documents.map((d) => ({ id: d.id, name: d.name, fileId: d.fileId, createdAt: d.createdAt, verifyCode: d.verifyCode, revokedAt: d.revokedAt, requestNumber: d.request.number })), invoices,
     };
   }

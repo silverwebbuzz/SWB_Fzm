@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { use } from 'react';
 import { PayPanel } from '@/components/billing/pay-panel';
 import { PageHeader } from '@/components/common/page-header';
+import { CancelRequest } from '@/components/requests/cancel-request';
 import { ErrorBlock, LoadingBlock, Notice } from '@/components/common/states';
 import { InvoiceStatus, RequestStatus } from '@/components/common/status';
 import { buttonVariants } from '@/components/ui/button';
@@ -39,6 +40,12 @@ export default function RequestPage({ params }: { params: Promise<{ id: string }
       />
 
       <div className="space-y-6">
+        {r.cancelRequestedAt && !closed ? (
+          <Notice title={t('cancel.pendingTitle')}>
+            {r.cancelReason ? <p className="whitespace-pre-line text-foreground">“{r.cancelReason}”</p> : null}
+            <p className="mt-1">{t('cancel.pendingBody', { date: dateTime(r.cancelRequestedAt) })}</p>
+          </Notice>
+        ) : null}
         {r.status === 'NEED_MORE_INFO' ? (
           <Notice
             title={payInvoice ? t('payAgain') : t('actionNeeded')}
@@ -153,6 +160,7 @@ export default function RequestPage({ params }: { params: Promise<{ id: string }
             {r.applicationId ? (
               <Link href={`/apply/${r.applicationId}?step=review`} className={buttonVariants({ variant: 'outline', className: 'w-full' })}>{t('viewApplication')}</Link>
             ) : null}
+            {r.can.cancel ? <CancelRequest request={r} /> : null}
           </div>
         </div>
       </div>

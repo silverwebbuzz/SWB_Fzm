@@ -1,6 +1,6 @@
 'use client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, Check, FileText, Hand, Send, StickyNote, Trash2, Undo2, UserRoundCog } from 'lucide-react';
+import { Ban, Check, FileText, Hand, Send, StickyNote, Trash2, Undo2, UserRoundCog, Zap } from 'lucide-react';
 import { useParams, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
@@ -9,6 +9,9 @@ import { fieldErrorsOf, FormRenderer, FormValues, visibleValues } from '@/compon
 import { PageHeader } from '@/components/common/page-header';
 import { useCan, useMe } from '@/components/session';
 import { Due, RequestStatusBadge, TaskStatusBadge } from '@/components/work/badges';
+import { CompanySummary } from '@/components/work/company-panel';
+import { InvoiceDetail } from '@/components/work/invoice-card';
+import { CancellationBanner, RequestBackOfficeActions, TaskHoldActions, TaskHoldNote } from '@/components/work/request-actions';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -18,7 +21,7 @@ import { Textarea } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api, ApiError, qs } from '@/lib/api';
 import { useDates } from '@/lib/format';
-import type { MasterItem, MasterOption, Page, RequestDetail, RequestEvent, RequestTask, TaskAction } from '@/lib/types';
+import type { CompanyDetail, InvoiceRow, MasterItem, MasterOption, Page, RequestDetail, RequestEvent, RequestTask, TaskAction } from '@/lib/types';
 import { cn, fullName } from '@/lib/utils';
 
 function NoteForm({ requestId }: { requestId: string }) {
@@ -131,6 +134,9 @@ export default function RequestPage() {
   const req = useQuery({ queryKey: ['request', id], queryFn: () => api<RequestDetail>(`/requests/${id}`) });
   const events = useQuery({ queryKey: ['request-events', id], queryFn: () => api<RequestEvent[]>(`/requests/${id}/events`) });
   const r = req.data;
+  // Formation requests carry a company and an invoice instead of form answers.
+  const company = useQuery({ queryKey: ['request-company', id, r?.status, r?.stageKey], queryFn: () => api<CompanyDetail | null>(`/requests/${id}/company`), enabled: !!r?.companyId });
+  const billing = useQuery({ queryKey: ['request-billing', id, r?.status, r?.stageKey], queryFn: () => api<InvoiceRow[]>(`/requests/${id}/billing`), enabled: !!r && r.source !== 'FORM' });
 
   const [values, setValues] = useState<FormValues>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -201,11 +207,12 @@ export default function RequestPage() {
     <>
       <PageHeader
         back={{ href: can('tasks.work') && !can('requests.view') ? '/tasks' : '/requests', label: t('back') }}
-        title={<span className="flex flex-wrap items-center gap-3"><span className="font-mono">{r.number}</span><RequestStatusBadge status={r.status} /></span>}
+        title={<span className="flex flex-wrap items-center gap-3"><span className="font-mono">{r.number}</span><RequestStatusBadge status={r.status} />{r.fastTrack ? <Badge><Zap className="size-3" />{t('fastTrackBadge')}</Badge> : null}</span>}
         description={`${r.service.name} · ${r.applicantName}${r.service.active ? '' : ` · ${t('testRun')}`}`}
         actions={
           <>
             {r.can.deleteDraft ? <Button variant="ghost" onClick={() => setDeleteOpen(true)}><Trash2 />{t('deleteDraft')}</Button> : null}
+            {can('requests.update') ? <RequestBackOfficeActions r={r} /> : null}
             {r.can.cancel ? <Button variant="destructive" onClick={() => setCancelOpen(true)}><Ban />{t('cancelRequest')}</Button> : null}
           </>
         }
@@ -214,6 +221,7 @@ export default function RequestPage() {
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
+          <CancellationBanner r={r} canDecide={can('requests.cancel')} />
           {mode === 'resubmit' ? (
             <Card className="border-2 border-foreground">
               <CardContent className="space-y-1 py-4">
@@ -224,6 +232,17 @@ export default function RequestPage() {
             </Card>
           ) : null}
 
+          {r.source !== 'FORM' ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>{t('companyApplication')}</CardTitle>
+                <CardDescription>{t('companyApplicationHint')}</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {company.data ? <CompanySummary c={company.data} link /> : company.isPending ? <Skeleton className="h-40 w-full" /> : <p className="text-sm text-muted-foreground">{t('noCompany')}</p>}
+              </CardContent>
+            </Card>
+          ) : (
           <Card>
             <CardHeader>
               <CardTitle>{t('application')}</CardTitle>
@@ -253,6 +272,7 @@ export default function RequestPage() {
               <CardFooter><p className="text-xs text-muted-foreground">{t('editableHint')}</p></CardFooter>
             ) : null}
           </Card>
+          )}
 
           <Card>
             <CardHeader><CardTitle>{t('documents')}</CardTitle></CardHeader>
@@ -337,6 +357,15 @@ export default function RequestPage() {
             </Card>
           ) : null}
 
+          {billing.data?.length ? (
+            <Card>
+              <CardHeader><CardTitle>{t('billing')}</CardTitle></CardHeader>
+              <CardContent className="space-y-5">
+                {billing.data.map((i) => <InvoiceDetail key={i.id} invoice={i} />)}
+              </CardContent>
+            </Card>
+          ) : null}
+
           <Card>
             <CardHeader><CardTitle>{t('tasks')}</CardTitle></CardHeader>
             <CardContent className="p-0">
@@ -354,11 +383,13 @@ export default function RequestPage() {
                       </p>
                       {task.outcome && task.status !== 'OPEN' ? <p className="text-xs">{task.actions.find((a) => a.key === task.outcome)?.label ?? task.outcome}{task.comment ? ` — ${task.comment}` : ''}</p> : null}
                       {task.status === 'OPEN' ? <Due dueAt={task.dueAt} /> : null}
+                      <TaskHoldNote task={task} />
                       {task.status === 'OPEN' || task.status === 'ON_HOLD' ? (
                         <div className="flex flex-wrap gap-2 pt-1">
                           {r.can.claim.includes(task.id) ? <Button size="sm" variant="outline" onClick={() => claim.mutate(task.id)} disabled={claim.isPending}><Hand />{t('claim')}</Button> : null}
                           {task.assigneeId === me.id && task.status === 'OPEN' ? <Button size="sm" variant="ghost" onClick={() => release.mutate(task.id)}>{t('release')}</Button> : null}
                           {r.can.reassign ? <Button size="sm" variant="ghost" onClick={() => setReassign(task)}><UserRoundCog />{t('reassign')}</Button> : null}
+                          <TaskHoldActions task={task} requestId={r.id} canWork={task.assigneeId === me.id || can('tasks.manage')} />
                         </div>
                       ) : null}
                     </li>

@@ -1,6 +1,6 @@
 'use client';
 import { useQuery } from '@tanstack/react-query';
-import { AlarmClock, ArrowRight, CalendarOff, CircleCheck, Clock, FilePen, Inbox, ListTodo, MessageSquareWarning, PauseCircle, ScrollText, UserCheck, UserPlus, UserX, Workflow } from 'lucide-react';
+import { AlarmClock, ArrowRight, Ban, CalendarClock, CalendarOff, CircleCheck, Clock, FilePen, Inbox, ListTodo, MessageSquareWarning, PauseCircle, ScrollText, UserCheck, UserPlus, UserX, Workflow, Zap } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useCan, useMe } from '@/components/session';
@@ -62,6 +62,7 @@ function WelcomeBanner({ greeting, name, counts }: { greeting: string; name: str
 
 function OpenTasks({ tasks, loading }: { tasks: TaskRow[]; loading: boolean }) {
   const t = useTranslations('dashboard');
+  const tw = useTranslations('work');
   return (
     <Card className="lg:col-span-2">
       <CardHeader className="flex-row items-center justify-between">
@@ -75,7 +76,7 @@ function OpenTasks({ tasks, loading }: { tasks: TaskRow[]; loading: boolean }) {
             <TableBody>
               {tasks.map((x) => (
                 <TableRow key={x.id}>
-                  <TableCell><Link href={`/requests/${x.request.id}`} className="font-medium underline-offset-4 hover:underline">{x.name}</Link><p className="font-mono text-xs text-muted-foreground">{x.request.number}</p></TableCell>
+                  <TableCell><Link href={`/requests/${x.request.id}`} className="font-medium underline-offset-4 hover:underline">{x.name}</Link><p className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">{x.request.number}{x.request.fastTrack ? <Badge className="h-4 px-1.5 font-sans text-[10px]"><Zap className="size-2.5" />{tw('fastTrackBadge')}</Badge> : null}</p></TableCell>
                   <TableCell><p className="max-w-48 truncate">{x.request.applicantName}</p><p className="max-w-48 truncate text-xs text-muted-foreground">{x.request.service.name}</p></TableCell>
                   <TableCell><Due dueAt={x.dueAt} /></TableCell>
                   <TableCell>{x.assignee ? fullName(x.assignee) : <Badge variant="dashed">{t('unassigned')}</Badge>}</TableCell>
@@ -153,12 +154,46 @@ export default function DashboardPage() {
                 <Kpi label={t('openTasks')} value={data.work.tasks.open} icon={ListTodo} href={can('tasks.work') ? '/tasks?view=team' : undefined} />
                 <Kpi label={t('unassignedTasks')} value={data.work.tasks.unassigned} icon={Inbox} href={can('tasks.work') ? '/tasks?view=unassigned' : undefined} />
                 <Kpi label={t('overdueTasks')} value={data.work.tasks.overdue} icon={AlarmClock} href={can('tasks.work') ? '/tasks?view=team' : undefined} />
-                <Kpi label={t('onHoldTasks')} value={data.work.tasks.onHold} icon={PauseCircle} href={can('tasks.work') ? '/tasks?view=on_hold' : undefined} />
+                <Kpi label={t('tasksOnHold')} value={data.work.tasks.onHold} icon={PauseCircle} href={can('tasks.work') ? '/tasks?view=on_hold' : undefined} />
                 <Kpi label={t('inProgress')} value={data.work.requests.inProgress} icon={Workflow} href={can('requests.view') ? '/requests?status=IN_PROGRESS' : undefined} />
                 <Kpi label={t('needMoreInfo')} value={data.work.requests.needMoreInfo} icon={MessageSquareWarning} href={can('requests.view') ? '/requests?status=NEED_MORE_INFO' : undefined} />
                 <Kpi label={t('completedRequests')} value={data.work.requests.completed} icon={CircleCheck} href={can('requests.view') ? '/requests?status=COMPLETED' : undefined} />
                 <Kpi label={t('draftRequests')} value={data.work.requests.drafts} icon={FilePen} href={can('requests.view') ? '/requests?status=DRAFT' : undefined} />
+                <Kpi label={t('futureTasks')} value={data.work.tasks.future} icon={CalendarClock} href={can('tasks.work') ? '/tasks?view=future' : undefined} />
+                <Kpi label={t('fastTracked')} value={data.work.fastTracked} icon={Zap} />
+                <Kpi label={t('cancellationsPending')} value={data.work.cancellationsPending} icon={Ban} href={can('requests.cancel') ? '/cancellations' : undefined} />
               </div>
+              {data.work.queues.length ? (
+                <Card className="mt-4">
+                  <CardHeader><CardTitle>{t('teamTasksByQueue')}</CardTitle></CardHeader>
+                  <CardContent className="p-0">
+                    <div className="overflow-x-auto">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>{t('queue')}</TableHead>
+                            <TableHead className="text-end">{t('openTasks')}</TableHead>
+                            <TableHead className="text-end">{t('unassignedTasks')}</TableHead>
+                            <TableHead className="text-end">{t('overdueTasks')}</TableHead>
+                            <TableHead className="text-end">{t('tasksOnHold')}</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {data.work.queues.map((q) => (
+                            <TableRow key={q.id}>
+                              <TableCell className="font-medium">{q.name}</TableCell>
+                              <TableCell className="text-end tabular-nums">{q.open}</TableCell>
+                              <TableCell className="text-end tabular-nums">{q.unassigned}</TableCell>
+                              <TableCell className={`text-end tabular-nums ${q.overdue ? 'font-semibold' : ''}`}>{q.overdue}</TableCell>
+                              <TableCell className="text-end tabular-nums">{q.onHold}</TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </CardContent>
+                </Card>
+              ) : null}
             </section>
           ) : null}
 

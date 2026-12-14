@@ -6,7 +6,7 @@ import { DEFAULT_CALENDAR } from '../src/tenants/calendar';
 import { seedFormation } from './formation-seed';
 
 /** Bump when starter roles gain permissions, so existing tenants receive them once. */
-const SEED_VERSION = 4;
+const SEED_VERSION = 5;
 
 const ROLES: { code: string; name: string; group: string; parent?: string; description: string; permissions: string[] | 'ALL'; addedIn?: Record<number, string[]> }[] = [
   { code: SUPER_ADMIN_ROLE, name: 'Super Admin', group: 'System', description: 'Full access to everything, including roles', permissions: 'ALL' },
@@ -14,12 +14,12 @@ const ROLES: { code: string; name: string; group: string; parent?: string; descr
     code: 'system_admin', name: 'System Administrator', group: 'System', parent: SUPER_ADMIN_ROLE,
     description: 'Manages staff accounts, roles, configuration and the audit log',
     permissions: ['dashboard.view', 'users.view', 'users.create', 'users.update', 'users.deactivate', 'users.assign_roles', 'roles.view', 'roles.manage', 'leaves.view', 'leaves.manage', 'audit.view'],
-    addedIn: { 2: ['settings.manage', 'masters.view', 'masters.manage', 'templates.view', 'templates.manage', 'forms.view', 'forms.manage', 'processes.view', 'processes.manage', 'services.view', 'services.manage', 'requests.view', 'requests.create', 'requests.cancel', 'tasks.work', 'tasks.manage'], 3: ['risk.view', 'risk.manage'], 4: ['companies.view', 'customers.view', 'customers.manage', 'billing.view'] },
+    addedIn: { 2: ['settings.manage', 'masters.view', 'masters.manage', 'templates.view', 'templates.manage', 'forms.view', 'forms.manage', 'processes.view', 'processes.manage', 'services.view', 'services.manage', 'requests.view', 'requests.create', 'requests.cancel', 'tasks.work', 'tasks.manage'], 3: ['risk.view', 'risk.manage'], 4: ['companies.view', 'customers.view', 'customers.manage', 'billing.view'], 5: ['requests.update'] },
   },
   {
     code: 'operations_lead', name: 'Operations Lead', group: 'Operations', parent: 'system_admin', description: 'Leads the back-office teams',
     permissions: ['dashboard.view', 'users.view', 'leaves.view', 'leaves.manage', 'audit.view'],
-    addedIn: { 2: ['masters.view', 'templates.view', 'forms.view', 'processes.view', 'services.view', 'requests.view', 'requests.create', 'requests.cancel', 'tasks.work', 'tasks.manage'], 3: ['risk.view'], 4: ['companies.view', 'customers.view', 'billing.view'] },
+    addedIn: { 2: ['masters.view', 'templates.view', 'forms.view', 'processes.view', 'services.view', 'requests.view', 'requests.create', 'requests.cancel', 'tasks.work', 'tasks.manage'], 3: ['risk.view'], 4: ['companies.view', 'customers.view', 'billing.view'], 5: ['requests.update'] },
   },
   { code: 'licensing_officer', name: 'Licensing Officer', group: 'Licensing', parent: 'operations_lead', description: 'Name booking, application review, licence issue', permissions: ['dashboard.view'], addedIn: { 2: ['masters.view', 'requests.view', 'tasks.work'], 4: ['companies.view', 'customers.view'] } },
   { code: 'compliance_officer', name: 'Compliance Officer (CS0)', group: 'Compliance', parent: 'operations_lead', description: 'KYC, screening, risk and EDD checks', permissions: ['dashboard.view'], addedIn: { 2: ['masters.view', 'requests.view', 'tasks.work'], 3: ['risk.view', 'risk.manage'], 4: ['companies.view', 'customers.view'] } },

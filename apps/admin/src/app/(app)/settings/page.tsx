@@ -27,6 +27,7 @@ export default function SettingsPage() {
       json: {
         name: v!.name, nameAr: v!.nameAr ?? '', timezone: v!.timezone, workdays: v!.workdays, dayStart: v!.dayStart, dayEnd: v!.dayEnd,
         mailFromName: v!.mailFromName ?? '', mailReplyTo: v!.mailReplyTo ?? '', documentHeader: v!.documentHeader ?? '', documentFooter: v!.documentFooter ?? '',
+        vatRate: Number(v!.vatRate ?? 5), trn: v!.trn ?? '', bankName: v!.bankName ?? '', bankAccountName: v!.bankAccountName ?? '', bankIban: (v!.bankIban ?? '').replace(/\s+/g, '').toUpperCase(), bankSwift: v!.bankSwift ?? '', portalUrl: v!.portalUrl ?? '',
       },
     }),
     onSuccess: (d) => { toast.success(t('saved')); qc.setQueryData(['tenant'], d); },
@@ -80,6 +81,18 @@ export default function SettingsPage() {
             <Field label={t('documentHeader')} htmlFor="dh"><Textarea id="dh" rows={3} dir="ltr" className="font-mono text-xs" maxLength={5000} value={v.documentHeader ?? ''} placeholder={t('headerPlaceholder')} onChange={(e) => setV({ ...v, documentHeader: e.target.value })} /></Field>
             <Field label={t('documentFooter')} htmlFor="df"><Textarea id="df" rows={2} dir="ltr" className="font-mono text-xs" maxLength={5000} value={v.documentFooter ?? ''} placeholder={t('footerPlaceholder')} onChange={(e) => setV({ ...v, documentFooter: e.target.value })} /></Field>
             <p className="text-xs text-muted-foreground">{t('layoutVars')} <Link href="/templates?channel=DOCUMENT" className="underline underline-offset-4">{t('layoutPreview')}</Link></p>
+          </CardContent>
+        </Card>
+        <Card className="lg:col-span-2">
+          <CardHeader><CardTitle>{t('billingTitle')}</CardTitle><CardDescription>{t('billingHint')}</CardDescription></CardHeader>
+          <CardContent className="grid gap-4 md:grid-cols-2">
+            <Field label={t('vatRate')} htmlFor="vat" hint={t('vatRateHint')}><Input id="vat" type="number" min={0} max={50} step="0.01" value={v.vatRate ?? 5} onChange={(e) => setV({ ...v, vatRate: e.target.value === '' ? 0 : Number(e.target.value) })} /></Field>
+            <Field label={t('trn')} htmlFor="trn" hint={t('trnHint')}><Input id="trn" dir="ltr" inputMode="numeric" maxLength={15} value={v.trn ?? ''} onChange={(e) => setV({ ...v, trn: e.target.value })} /></Field>
+            <Field label={t('bankName')} htmlFor="bn"><Input id="bn" value={v.bankName ?? ''} maxLength={120} onChange={(e) => setV({ ...v, bankName: e.target.value })} /></Field>
+            <Field label={t('bankAccountName')} htmlFor="ban"><Input id="ban" value={v.bankAccountName ?? ''} maxLength={120} onChange={(e) => setV({ ...v, bankAccountName: e.target.value })} /></Field>
+            <Field label={t('bankIban')} htmlFor="iban" hint={t('bankIbanHint')}><Input id="iban" dir="ltr" className="font-mono" value={v.bankIban ?? ''} maxLength={34} onChange={(e) => setV({ ...v, bankIban: e.target.value })} /></Field>
+            <Field label={t('bankSwift')} htmlFor="swift"><Input id="swift" dir="ltr" className="font-mono" value={v.bankSwift ?? ''} maxLength={11} onChange={(e) => setV({ ...v, bankSwift: e.target.value })} /></Field>
+            <Field label={t('portalUrl')} htmlFor="purl" hint={t('portalUrlHint')} className="md:col-span-2"><Input id="purl" dir="ltr" type="url" value={v.portalUrl ?? ''} placeholder="https://portal.example.ae" onChange={(e) => setV({ ...v, portalUrl: e.target.value })} /></Field>
           </CardContent>
         </Card>
         <div className="flex justify-end lg:col-span-2"><Button type="submit" disabled={save.isPending}>{t('save')}</Button></div>

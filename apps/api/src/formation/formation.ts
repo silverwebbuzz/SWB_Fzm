@@ -47,6 +47,12 @@ export class FormationService implements OnModuleInit {
 
   onModuleInit() {
     this.billing.onFunds('FORMATION', (e) => this.onFunds(e.invoice.applicationId, e.kind));
+    this.hooks.onCancel(async (tx, request) => {
+      if (request.source !== 'FORMATION' || !request.companyId) return;
+      const res = await tx.company.updateMany({ where: { id: request.companyId, status: 'IN_FORMATION' }, data: { status: 'CANCELLED' } });
+      if (res.count) await tx.formationApplication.updateMany({ where: { requestId: request.id }, data: { status: 'CANCELLED' } });
+      return res.count ? ['The company being formed was cancelled'] : [];
+    });
     this.hooks.register({
       key: 'company.activate', on: ['stage'],
       label: 'Activate the company',

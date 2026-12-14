@@ -31,6 +31,12 @@ export interface HookDefinition {
 }
 
 /**
+ * Called inside the transaction that cancels a request, so modules can close what hangs off it
+ * (unpaid invoices, a company still in formation). Returns lines for the request's internal log.
+ */
+export type CancelListener = (tx: TenantTx, request: Request, actor: HookActor, reason: string) => Promise<string[] | void>;
+
+/**
  * System steps a process can run: modules (billing, formation ...) register them at start-up, process
  * builders attach them to stages and actions by key, and the workflow engine runs them inside the
  * transaction that moves the request, so a failing hook rolls the whole step back.
@@ -38,6 +44,17 @@ export interface HookDefinition {
 @Injectable()
 export class WorkflowHooks {
   private readonly hooks = new Map<string, HookDefinition>();
+  private readonly cancelListeners: CancelListener[] = [];
+
+  onCancel(fn: CancelListener) {
+    this.cancelListeners.push(fn);
+  }
+
+  async cancelled(tx: TenantTx, request: Request, actor: HookActor, reason: string): Promise<string[]> {
+    const notes: string[] = [];
+    for (const fn of this.cancelListeners) notes.push(...((await fn(tx, request, actor, reason)) ?? []));
+    return notes;
+  }
 
   register(def: HookDefinition) {
     this.hooks.set(def.key, def);

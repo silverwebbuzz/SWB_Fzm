@@ -10,6 +10,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService, TenantTx } from '../prisma/prisma.service';
 import { ProcessDefinition, Stage, StageAction, TaskTemplate } from '../processes/definition';
 import { addWorkingHours, localDate, workingMinutesBetween } from '../tenants/calendar';
+import { RulesService } from '../tenants/rules';
 import { TenantsService } from '../tenants/tenants';
 import { WorkflowHooks } from './hooks';
 
@@ -80,6 +81,7 @@ export class WorkflowEngine {
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
     private readonly hooks: WorkflowHooks,
+    private readonly rules: RulesService,
     @InjectQueue(WORKFLOW_QUEUE) private readonly queue: Queue<WorkflowJob>,
   ) {}
 
@@ -201,6 +203,7 @@ export class WorkflowEngine {
       await this.event(tx, req.id, { type: 'stage_entered', summary: `Moved to ${stage.name}`, actor, public: true, data: { stage: stageKey, customerLabel: stage.customerLabel ?? stage.name } });
       await this.hooks.run(stage.hooks, this.hookContext(tx, req, actor, stageKey, a));
       const cal = await this.tenants.calendar();
+      const slaShare = req.fastTrack ? (await this.rules.get()).requests.fastTrackSlaPercent / 100 : 1;
       const queues = await tx.queue.findMany({ where: { code: { in: stage.tasks.map((t) => t.queue) } } });
       const created: { task: Task; tpl: TaskTemplate }[] = [];
       for (const t of stage.tasks) {
@@ -208,8 +211,8 @@ export class WorkflowEngine {
         const task = await tx.task.create({
           data: {
             tenantId, requestId: req.id, stageKey, templateKey: t.key, name: t.name, queueId: queue?.id ?? null,
-            autoAssign: t.assignment !== 'MANUAL', slaHours: t.slaHours ? Math.round(t.slaHours) : null,
-            dueAt: t.slaHours ? addWorkingHours(new Date(), t.slaHours, cal) : null,
+            autoAssign: t.assignment !== 'MANUAL', slaHours: t.slaHours ? Math.max(1, Math.round(t.slaHours * slaShare)) : null,
+            dueAt: t.slaHours ? addWorkingHours(new Date(), t.slaHours * slaShare, cal) : null,
           },
         });
         await this.event(tx, req.id, { type: 'task_created', summary: `Task "${t.name}" opened${queue ? ` in ${queue.name}` : ''}`, actor: null, data: { taskId: task.id } });
@@ -256,7 +259,7 @@ export class WorkflowEngine {
 
   private async finish(tx: Tx, req: LoadedRequest, task: Task, stage: Stage, action: StageAction, actor: Actor, comment: string | undefined, a: AfterCommit, returned: string[] = []): Promise<boolean> {
     if (action.returnToApplicant) {
-      await tx.task.update({ where: { id: task.id }, data: { status: 'ON_HOLD', heldAt: new Date(), outcome: action.key, comment } });
+      await tx.task.update({ where: { id: task.id }, data: { status: 'ON_HOLD', holdKind: 'APPLICANT', holdReason: null, heldAt: new Date(), outcome: action.key, comment } });
       await tx.request.update({ where: { id: req.id }, data: { status: 'NEED_MORE_INFO', returnedFields: returned } });
       await this.event(tx, req.id, { type: 'returned', summary: `More information requested${comment ? `: ${comment}` : ''}`, actor, public: true, data: { taskId: task.id, fields: returned, comment } });
       return false;
@@ -409,13 +412,10 @@ export class WorkflowEngine {
       }
       const changed = Object.keys({ ...current, ...value }).filter((k) => JSON.stringify(value[k]) !== JSON.stringify(current[k]));
       await tx.request.update({ where: { id: r.id }, data: { data: value as Prisma.InputJsonValue, status: 'IN_PROGRESS', returnedFields: [] } });
-      const held = await tx.task.findMany({ where: { requestId: r.id, status: 'ON_HOLD' } });
+      // Only tasks waiting for the applicant come back; tasks staff put on hold stay on hold.
+      const held = await tx.task.findMany({ where: { requestId: r.id, status: 'ON_HOLD', holdKind: 'APPLICANT' } });
       for (const t of held) {
-        const pausedMinutes = t.heldAt ? workingMinutesBetween(t.heldAt, new Date(), cal) : 0;
-        await tx.task.update({
-          where: { id: t.id },
-          data: { status: 'OPEN', heldAt: null, dueAt: t.dueAt && pausedMinutes ? addWorkingHours(t.dueAt, pausedMinutes / 60, cal) : t.dueAt },
-        });
+        await tx.task.update({ where: { id: t.id }, data: { status: 'OPEN', heldAt: null, dueAt: this.resumedDue(t, cal) } });
         if (t.assigneeId) a.notify.push({ userId: t.assigneeId, title: `${r.number} is back`, body: `The applicant answered your request for information on "${t.name}".`, link: `/requests/${r.id}` });
       }
       await this.event(tx, r.id, {
@@ -464,12 +464,196 @@ export class WorkflowEngine {
     const req = await this.prisma.$transaction(async (tx) => {
       const r = await this.lock(tx, requestId);
       if (['COMPLETED', 'REJECTED', 'CANCELLED'].includes(r.status)) throw new ConflictException('This request is already closed');
+      if (r.status === 'DRAFT') throw new BadRequestException('Delete the draft instead');
       await tx.task.updateMany({ where: { requestId: r.id, status: { in: [...OPENISH] } }, data: { status: 'CANCELLED', completedAt: new Date() } });
-      await tx.request.update({ where: { id: r.id }, data: { status: 'CANCELLED', closedAt: new Date(), returnedFields: [] } });
+      await tx.request.update({ where: { id: r.id }, data: { status: 'CANCELLED', closedAt: new Date(), returnedFields: [], cancelRequestedAt: null } });
       await this.event(tx, r.id, { type: 'cancelled', summary: `Cancelled: ${reason}`, actor, public: true, data: { reason } });
+      for (const note of await this.hooks.cancelled(tx, r, actor, reason)) await this.event(tx, r.id, { type: 'cancel_effect', summary: note, actor: SYSTEM });
+      return r;
+    }, { timeout: 20_000 });
+    await this.audit.record({ action: 'request.cancelled', entityType: 'Request', entityId: req.id, summary: `Cancelled ${req.number}: ${reason}` });
+  }
+
+  // ------------------------------------------------------------ back-office actions (Phase 4)
+
+  /** New due time for a task coming off hold: the paused working time is added back. */
+  private resumedDue(t: Pick<Task, 'heldAt' | 'dueAt'>, cal: Awaited<ReturnType<TenantsService['calendar']>>) {
+    const pausedMinutes = t.heldAt ? workingMinutesBetween(t.heldAt, new Date(), cal) : 0;
+    return t.dueAt && pausedMinutes ? addWorkingHours(t.dueAt, pausedMinutes / 60, cal) : t.dueAt;
+  }
+
+  private async reason(reason: string | undefined, what: string) {
+    const r = reason?.trim();
+    if (!r && (await this.rules.get()).requests.reasonRequired) throw new BadRequestException({ message: `Give a reason for ${what}`, fieldErrors: { reason: 'Give a reason' } });
+    return r || undefined;
+  }
+
+  private async workableTask(taskId: string, user: AuthUser) {
+    const task = await this.prisma.task.findUnique({ where: { id: taskId } });
+    if (!task) throw new NotFoundException('Task not found');
+    if (!(await this.canWork(task, user))) throw new ForbiddenException('Pick up this task before changing it');
+    return task;
+  }
+
+  /** Staff hold: the task waits (for a third party, a site visit …) and its SLA pauses until resumed. */
+  async holdTask(taskId: string, reasonIn: string | undefined, user: AuthUser) {
+    const task = await this.workableTask(taskId, user);
+    const reason = await this.reason(reasonIn, 'putting the task on hold');
+    const actor = { id: user.id, name: actorName(user) };
+    await this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, task.requestId);
+      const res = await tx.task.updateMany({ where: { id: taskId, status: 'OPEN' }, data: { status: 'ON_HOLD', holdKind: 'STAFF', holdReason: reason ?? null, heldAt: new Date(), deferredUntil: null } });
+      if (!res.count) throw new ConflictException('Only open tasks can be put on hold');
+      await this.event(tx, task.requestId, { type: 'task_held', summary: `"${task.name}" put on hold${reason ? `: ${reason}` : ''}`, actor, data: { taskId, reason } });
+    });
+    await this.audit.record({ action: 'task.held', entityType: 'Task', entityId: taskId, summary: `"${task.name}" on hold${reason ? `: ${reason}` : ''}` });
+  }
+
+  async resumeTask(taskId: string, user: AuthUser) {
+    const task = await this.workableTask(taskId, user);
+    if (task.status !== 'ON_HOLD' || task.holdKind !== 'STAFF') throw new ConflictException(task.status === 'ON_HOLD' ? 'This task is waiting for the applicant' : 'This task is not on hold');
+    const cal = await this.tenants.calendar();
+    const actor = { id: user.id, name: actorName(user) };
+    await this.prisma.$transaction(async (tx) => {
+      const r = await this.lock(tx, task.requestId);
+      if (r.status === 'NEED_MORE_INFO' && task.stageKey === r.stageKey) {
+        // The applicant still has to answer; the task waits for them from now on.
+        await tx.task.update({ where: { id: taskId }, data: { holdKind: 'APPLICANT', holdReason: null } });
+      } else {
+        await tx.task.update({ where: { id: taskId }, data: { status: 'OPEN', holdReason: null, heldAt: null, holdKind: 'APPLICANT', dueAt: this.resumedDue(task, cal) } });
+      }
+      await this.event(tx, task.requestId, { type: 'task_resumed', summary: `"${task.name}" resumed`, actor, data: { taskId } });
+    });
+    await this.audit.record({ action: 'task.resumed', entityType: 'Task', entityId: taskId, summary: `"${task.name}" resumed` });
+  }
+
+  /** "Do later": an open task moves to the Future tab until the given time (null brings it back now). */
+  async deferTask(taskId: string, until: Date | null, user: AuthUser) {
+    const task = await this.workableTask(taskId, user);
+    if (task.status !== 'OPEN') throw new ConflictException('Only open tasks can be moved to later');
+    if (until) {
+      const max = (await this.rules.get()).requests.maxDeferDays;
+      if (until.getTime() <= Date.now()) throw new BadRequestException({ message: 'Choose a time in the future', fieldErrors: { until: 'Choose a time in the future' } });
+      if (until.getTime() > Date.now() + max * 86400000) throw new BadRequestException({ message: `A task can be moved at most ${max} days ahead`, fieldErrors: { until: `At most ${max} days ahead` } });
+    }
+    await this.prisma.task.update({ where: { id: taskId }, data: { deferredUntil: until } });
+    await this.prisma.requestEvent.create({
+      data: { tenantId: requireTenantId(), requestId: task.requestId, type: 'task_deferred', summary: until ? `"${task.name}" moved to later (${until.toISOString().slice(0, 16).replace('T', ' ')} UTC)` : `"${task.name}" brought back`, actorId: user.id, actorName: actorName(user), data: { taskId, until } },
+    });
+  }
+
+  /** Fast track on or off: open tasks' remaining SLA time is scaled by Business rules → fast track SLA %. */
+  async setFastTrack(requestId: string, on: boolean, reasonIn: string | undefined, user: AuthUser) {
+    const reason = await this.reason(reasonIn, on ? 'fast-tracking the request' : 'removing the fast track');
+    const share = (await this.rules.get()).requests.fastTrackSlaPercent / 100;
+    const factor = on ? share : 1 / share;
+    const cal = await this.tenants.calendar();
+    const actor = { id: user.id, name: actorName(user) };
+    const req = await this.prisma.$transaction(async (tx) => {
+      const r = await this.lock(tx, requestId);
+      if (!['IN_PROGRESS', 'NEED_MORE_INFO'].includes(r.status)) throw new ConflictException('Only open requests can be fast-tracked');
+      if (r.fastTrack === on) throw new ConflictException(on ? 'This request is already fast-tracked' : 'This request is not fast-tracked');
+      await tx.request.update({ where: { id: r.id }, data: { fastTrack: on } });
+      const now = new Date();
+      for (const t of await tx.task.findMany({ where: { requestId: r.id, status: { in: [...OPENISH] }, dueAt: { not: null } } })) {
+        const from = t.status === 'ON_HOLD' && t.heldAt ? t.heldAt : now;
+        const left = t.dueAt! > from ? workingMinutesBetween(from, t.dueAt!, cal) : 0;
+        if (!left) continue;
+        await tx.task.update({ where: { id: t.id }, data: { dueAt: addWorkingHours(from, (left * factor) / 60, cal), breachedAt: null } });
+      }
+      await this.event(tx, r.id, { type: on ? 'fast_tracked' : 'fast_track_removed', summary: `${on ? 'Fast-tracked' : 'Fast track removed'}${reason ? `: ${reason}` : ''}`, actor, data: { reason } });
       return r;
     });
-    await this.audit.record({ action: 'request.cancelled', entityType: 'Request', entityId: req.id, summary: `Cancelled ${req.number}: ${reason}` });
+    await this.audit.record({ action: on ? 'request.fast_tracked' : 'request.fast_track_removed', entityType: 'Request', entityId: requestId, summary: `${req.number}${reason ? `: ${reason}` : ''}` });
+  }
+
+  /** Stages a request has been through that it can be sent back to. */
+  async reopenableStages(requestId: string) {
+    const r = await this.prisma.request.findUnique({ where: { id: requestId }, include: { processVersion: true } });
+    if (!r) throw new NotFoundException('Request not found');
+    if (r.status !== 'IN_PROGRESS') return [];
+    const visited = await this.prisma.task.findMany({ where: { requestId }, select: { stageKey: true }, distinct: ['stageKey'] });
+    const keys = new Set(visited.map((v) => v.stageKey));
+    return this.def(r).stages.filter((st) => st.type === 'WORK' && keys.has(st.key) && st.key !== r.stageKey).map((st) => ({ key: st.key, name: st.name }));
+  }
+
+  /** Sends an in-progress request back to an earlier stage: open tasks close and that stage's tasks open again. */
+  async reopenStage(requestId: string, stageKey: string, reasonIn: string | undefined, user: AuthUser) {
+    const reason = await this.reason(reasonIn, 'reopening the stage');
+    const allowed = await this.reopenableStages(requestId);
+    const target = allowed.find((x) => x.key === stageKey);
+    if (!target) throw new BadRequestException('The request can only go back to a stage it has already been through');
+    const a = newAfter();
+    const actor = { id: user.id, name: actorName(user) };
+    const req = await this.prisma.$transaction(async (tx) => {
+      const r = await this.lock(tx, requestId);
+      if (r.status !== 'IN_PROGRESS') throw new ConflictException('Only requests in progress can be sent back');
+      await tx.task.updateMany({ where: { requestId: r.id, status: { in: [...OPENISH] } }, data: { status: 'CANCELLED', completedAt: new Date() } });
+      await this.event(tx, r.id, { type: 'reopened', summary: `Sent back to ${target.name}${reason ? `: ${reason}` : ''}`, actor, data: { stage: stageKey, reason } });
+      await this.enterStage(tx, r, stageKey, actor, a);
+      return r;
+    }, { timeout: 20_000 });
+    await this.after(a);
+    await this.audit.record({ action: 'request.reopened', entityType: 'Request', entityId: requestId, summary: `${req.number} sent back to ${target.name}${reason ? `: ${reason}` : ''}` });
+  }
+
+  /** Staff correct a request's answers outside a task ("update master data"). Every change is logged with its old value. */
+  async updateData(requestId: string, data: Record<string, unknown>, reasonIn: string | undefined, user: AuthUser) {
+    const reason = await this.reason(reasonIn, 'changing the answers');
+    const pre = await this.prisma.request.findUnique({ where: { id: requestId }, include: { formVersion: true } });
+    if (!pre) throw new NotFoundException('Request not found');
+    if (pre.source !== 'FORM') throw new BadRequestException('Change this request’s details on its company record');
+    if (!['IN_PROGRESS', 'NEED_MORE_INFO'].includes(pre.status)) throw new ConflictException('Only open requests can be changed');
+    const schema = this.schema(pre);
+    const known = new Set(allFields(schema).map((f) => f.key));
+    const unknown = Object.keys(data).filter((k) => !known.has(k));
+    if (unknown.length) throw new BadRequestException(`Unknown fields: ${unknown.join(', ')}`);
+    const current = pre.data as Record<string, unknown>;
+    const value = await this.validateData(schema, { ...current, ...data }, false, staffRequester(user), pre.id);
+    const changed = Object.keys(data).filter((k) => JSON.stringify(value[k]) !== JSON.stringify(current[k]));
+    if (!changed.length) return { changed };
+    const actor = { id: user.id, name: actorName(user) };
+    await this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, requestId);
+      await tx.request.update({ where: { id: requestId }, data: { data: value as Prisma.InputJsonValue } });
+      await this.linkFiles(tx, schema, value, requestId);
+      await this.event(tx, requestId, { type: 'data_changed', summary: `${actor.name} updated ${changed.join(', ')}${reason ? ` — ${reason}` : ''}`, actor, data: { changed, before: Object.fromEntries(changed.map((k) => [k, current[k]])), reason } });
+    });
+    await this.audit.record({ action: 'request.data_updated', entityType: 'Request', entityId: requestId, summary: `${pre.number}: ${changed.join(', ')}`, before: Object.fromEntries(changed.map((k) => [k, current[k]])), after: Object.fromEntries(changed.map((k) => [k, value[k]])) });
+    return { changed };
+  }
+
+  /** The customer asks to cancel; the request keeps running until staff decide in the cancellation queue. */
+  async requestCancellation(requestId: string, reasonIn: string, by: Requester) {
+    const rules = await this.rules.get();
+    if (!rules.requests.customerCanRequestCancellation) throw new ForbiddenException('Cancellation requests are not accepted online. Contact us instead.');
+    const reason = reasonIn.trim();
+    await this.prisma.$transaction(async (tx) => {
+      const r = await this.lock(tx, requestId);
+      if (!['IN_PROGRESS', 'NEED_MORE_INFO'].includes(r.status)) throw new ConflictException('Only requests in progress can be cancelled');
+      if (r.cancelRequestedAt) throw new ConflictException('You have already asked to cancel this request');
+      await tx.request.update({ where: { id: r.id }, data: { cancelRequestedAt: new Date(), cancelReason: reason } });
+      await this.event(tx, r.id, { type: 'cancel_requested', summary: `Cancellation requested: ${reason}`, actor: { id: by.id, name: by.name }, public: true, data: { reason } });
+    });
+    await this.audit.record({ action: 'request.cancel_requested', entityType: 'Request', entityId: requestId, summary: `Cancellation requested: ${reason}` });
+  }
+
+  /** Staff accept (the request is cancelled) or decline (it carries on) a customer's cancellation request. */
+  async decideCancellation(requestId: string, accept: boolean, note: string | undefined, user: AuthUser) {
+    const r = await this.prisma.request.findUnique({ where: { id: requestId } });
+    if (!r) throw new NotFoundException('Request not found');
+    if (!r.cancelRequestedAt) throw new ConflictException('There is no cancellation request to decide');
+    const text = note?.trim();
+    if (accept) return this.cancel(requestId, `Customer asked: ${r.cancelReason ?? 'no reason given'}${text ? ` (${text})` : ''}`, user);
+    if (!text) throw new BadRequestException({ message: 'Tell the customer why the request carries on', fieldErrors: { note: 'Give a reason' } });
+    const actor = { id: user.id, name: actorName(user) };
+    await this.prisma.$transaction(async (tx) => {
+      const locked = await this.lock(tx, requestId);
+      if (!locked.cancelRequestedAt) throw new ConflictException('This cancellation request was already decided');
+      await tx.request.update({ where: { id: requestId }, data: { cancelRequestedAt: null, cancelReason: null } });
+      await this.event(tx, requestId, { type: 'cancel_declined', summary: `Cancellation request declined: ${text}`, actor, public: true, data: { note: text } });
+    });
+    await this.audit.record({ action: 'request.cancel_declined', entityType: 'Request', entityId: requestId, summary: `${r.number}: ${text}` });
   }
 
   async deleteDraft(requestId: string) {
