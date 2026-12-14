@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SWB – Full flow test, step by step</title>
+<style>
+  :root { --ink:#0a0a0a; --mute:#6b6b6b; --line:#d9d9d9; --soft:#f4f4f4; --err:#dc2626; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color:var(--ink); background:#fff; }
+  header { position:sticky; top:0; z-index:5; background:#fff; border-bottom:1px solid var(--ink); }
+  .bar { max-width:1040px; margin:0 auto; padding:10px 20px; display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:700; }
+  .brand svg { width:20px; height:26px; }
+  .bar .sp { flex:1; }
+  .bar label { font-size:13px; color:var(--mute); }
+  .bar input[type=text] { width:56px; font:inherit; padding:4px 6px; border:1px solid var(--ink); border-radius:4px; text-align:center; }
+  .progress { min-width:200px; font-size:13px; }
+  .meter { height:6px; background:var(--soft); border:1px solid var(--ink); border-radius:3px; overflow:hidden; margin-top:3px; }
+  .meter i { display:block; height:100%; background:var(--ink); width:0; }
+  button { font:inherit; font-size:13px; padding:5px 10px; border:1px solid var(--ink); background:#fff; border-radius:4px; cursor:pointer; }
+  button:hover { background:var(--ink); color:#fff; }
+  main { max-width:1040px; margin:0 auto; padding:20px 20px 80px; }
+  nav.toc { border:1px solid var(--line); border-radius:6px; padding:12px 16px; margin:16px 0 28px; columns:2; font-size:14px; }
+  nav.toc a { color:var(--ink); display:block; padding:2px 0; text-decoration:none; }
+  nav.toc a:hover { text-decoration:underline; }
+  nav.toc .cnt { color:var(--mute); font-size:12px; }
+  h1 { font-size:26px; margin:8px 0 4px; }
+  h2 { font-size:20px; margin:44px 0 6px; padding-top:12px; border-top:2px solid var(--ink); display:flex; gap:10px; align-items:baseline; }
+  h2 .cnt { font-size:13px; font-weight:400; color:var(--mute); }
+  h3 { font-size:16px; margin:26px 0 8px; }
+  p.lead { color:var(--mute); margin:0 0 6px; }
+  .note { border-left:3px solid var(--ink); background:var(--soft); padding:8px 12px; margin:10px 0; font-size:14px; }
+  table { border-collapse:collapse; width:100%; margin:8px 0 12px; font-size:14px; }
+  th, td { border:1px solid var(--line); padding:5px 8px; text-align:left; vertical-align:top; }
+  th { background:var(--soft); font-weight:600; }
+  code, .c { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13px; background:var(--soft); border:1px solid var(--line); padding:0 4px; border-radius:3px; }
+  .c { cursor:copy; }
+  .c:hover { border-color:var(--ink); }
+  .c.copied { background:var(--ink); color:#fff; }
+  b.btn { font-weight:600; border:1px solid var(--ink); border-radius:3px; padding:0 5px; white-space:nowrap; font-size:13.5px; }
+  .nn { font-weight:700; text-decoration:underline; }
+  /* steps */
+  .step { display:grid; grid-template-columns:28px 1fr; gap:6px 10px; padding:12px 0; border-bottom:1px solid var(--line); }
+  .step > input { width:18px; height:18px; margin:3px 0 0; accent-color:#000; cursor:pointer; }
+  .step.done .body { color:var(--mute); }
+  .step.done .body .head .t { text-decoration:line-through; }
+  .head { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:4px; }
+  .head .num { font-weight:700; font-variant-numeric:tabular-nums; }
+  .head .t { font-weight:600; }
+  .who { font-size:12px; font-weight:600; padding:1px 8px; border-radius:20px; border:1px solid var(--ink); white-space:nowrap; }
+  .who.cust { background:#fff; }
+  .who.admin { background:var(--ink); color:#fff; }
+  .who.staff { border-style:dashed; }
+  .who.app { border-style:dotted; color:var(--mute); border-color:var(--mute); }
+  .where { font-size:12px; color:var(--mute); }
+  .body ul, .body ol { margin:4px 0; padding-left:20px; }
+  .expect { margin-top:6px; padding:6px 10px; border:1px solid var(--ink); border-radius:4px; font-size:14px; }
+  .expect::before { content:"Expected: "; font-weight:700; }
+  .fail { color:var(--err); font-weight:600; }
+  .notes { grid-column:2; width:100%; min-height:30px; font:inherit; font-size:13px; padding:4px 8px; border:1px solid var(--line); border-radius:4px; resize:vertical; }
+  .notes:focus { outline:none; border-color:var(--ink); }
+  .notes.has { border-color:var(--err); }
+  .handoff { margin:18px 0 4px; padding:8px 12px; background:var(--ink); color:#fff; border-radius:4px; font-size:14px; }
+  .handoff b { font-weight:700; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  @media (max-width:760px){ nav.toc { columns:1; } .grid2 { grid-template-columns:1fr; } }
+  @media print {
+    header { position:static; } button, .notes:placeholder-shown { display:none; }
+    h2 { break-after:avoid; } .step { break-inside:avoid; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="brand">
+      <svg viewBox="0 0 1100 1441" fill="currentColor" aria-hidden="true"><rect x="721.699" y="139.012" width="509.629" height="201.284" transform="rotate(44.8274 721.699 139.012)"/><path d="M724.119 140.88L143.524 731.284L71.3493 660.316C31.9514 621.577 31.4372 558.228 70.2011 518.855L581.024 0L724.119 140.88Z"/><path d="M281.029 584.161L535.38 836.985L393.479 979.743L139.128 726.92L281.029 584.161Z"/><rect x="419.287" y="1301.03" width="509.629" height="201.284" transform="rotate(-135.173 419.287 1301.03)"/><path d="M416.881 1299.15L997.476 708.749L1069.65 779.717C1109.05 818.456 1109.56 881.805 1070.8 921.179L559.976 1440.03L416.881 1299.15Z"/><path d="M859.969 855.874L605.618 603.05L747.519 460.292L1001.87 713.115L859.969 855.874Z"/></svg>
+      SWB full flow test
+    </div>
+    <label>Run number <input type="text" id="nn" maxlength="3" value="01"></label>
+    <div class="sp"></div>
+    <div class="progress"><span id="pct">0 of 0 steps</span><div class="meter"><i id="bar"></i></div></div>
+    <button id="print">Print</button>
+    <button id="reset">Reset ticks</button>
+  </div>
+</header>
+
+<main>
+<h1>Full flow test: from the customer's application to the issued licence</h1>
+<p class="lead">Do the steps in order. Each step says <b>who</b> does it, <b>where</b>, <b>what to type or press</b>, and what you <b>should see</b>. Tick a step when it works. If it does not, write what happened in the box under it (the box turns red). Ticks and notes are saved in this browser.</p>
+<p class="lead">Click any <span class="c">grey value</span> to copy it. Every <span class="nn">NN</span> is replaced by the run number at the top: use a new number for each run, because company names must be unique.</p>
+
+<nav class="toc" id="toc"></nav>
+
+<!-- ============================================================ 0 -->
+<section id="s0" data-title="0. People, browsers and addresses">
+<h2>0. People, browsers and addresses <span class="cnt"></span></h2>
+
+<table>
+  <tr><th>App</th><th>Address</th><th>Sign in</th></tr>
+  <tr><td>Customer portal</td><td><span class="c">http://localhost:3200</span></td><td><span class="c">customer@swb.local</span> / <span class="c">Customer@12345</span></td></tr>
+  <tr><td>Back office</td><td><span class="c">http://localhost:3100</span></td><td><span class="c">admin@swb.local</span> / <span class="c">Admin@12345</span> (Super Admin)</td></tr>
+  <tr><td>Mailpit (all emails)</td><td><span class="c">http://localhost:8125</span></td><td>no sign-in</td></tr>
+</table>
+
+<h3>The cast</h3>
+<table>
+  <tr><th>Who</th><th>Role</th><th>Email</th><th>Password</th><th>Works on</th></tr>
+  <tr><td><span class="who cust">Customer</span></td><td>Applicant</td><td><span class="c">customer@swb.local</span></td><td><span class="c">Customer@12345</span></td><td>Applies, pays, answers questions</td></tr>
+  <tr><td><span class="who admin">Admin</span></td><td>Super Admin</td><td><span class="c">admin@swb.local</span></td><td><span class="c">Admin@12345</span></td><td>Sets up, assigns every task, checks the result</td></tr>
+  <tr><td><span class="who staff">Lina</span> Lina Saeed</td><td>Licensing Officer</td><td><span class="c">licensing.officer@swb.local</span></td><td><span class="c">Officer@2026</span></td><td>Name booking, licence issue, release</td></tr>
+  <tr><td><span class="who staff">Faisal</span> Faisal Khan</td><td>Finance Officer</td><td><span class="c">finance.officer@swb.local</span></td><td><span class="c">Officer@2026</span></td><td>Payment review</td></tr>
+  <tr><td><span class="who staff">Carla</span> Carla Mendes</td><td>Compliance Officer (CS0)</td><td><span class="c">compliance.officer@swb.local</span></td><td><span class="c">Officer@2026</span></td><td>KYC verification</td></tr>
+  <tr><td><span class="who staff">Mohammed</span> Mohammed Ali</td><td>Operations Lead</td><td><span class="c">operations.lead@swb.local</span></td><td><span class="c">Officer@2026</span></td><td>Security approval</td></tr>
+</table>
+
+<h3>Three browser windows</h3>
+<div class="note">
+  Staff sign-ins share one session per browser, so use three separate windows:
+  <ol>
+    <li><b>Window A</b>, normal Chrome window: the back office as <span class="who admin">Admin</span>.</li>
+    <li><b>Window B</b>, Chrome private (incognito) window: the portal as <span class="who cust">Customer</span>.</li>
+    <li><b>Window C</b>, a different browser (Safari or Firefox): the back office as each staff member in turn. Press <b class="btn">Sign out</b> (top right) before switching to the next staff member.</li>
+  </ol>
+  Files to upload are in <code>docs/testing/sample-files/</code>.
+</div>
+</section>
+
+<!-- ============================================================ 1 -->
+<section id="s1" data-title="1. Admin: set up the back office">
+<h2>1. Admin: set up the back office <span class="cnt"></span></h2>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who admin">Admin</span><span class="t">Sign in</span><span class="where">Window A · localhost:3100</span></div>
+  Open <span class="c">http://localhost:3100</span>, sign in as <span class="c">admin@swb.local</span> / <span class="c">Admin@12345</span>.
+  <div class="expect">The Dashboard opens. The left menu shows Overview, Work, People &amp; access, Configuration and Oversight.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who admin">Admin</span><span class="t">Billing settings</span><span class="where">Settings → Billing</span></div>
+  <table>
+    <tr><th>VAT rate (%)</th><td><span class="c">5</span></td><th>Bank name</th><td><span class="c">Emirates NBD</span></td></tr>
+    <tr><th>TRN</th><td><span class="c">100123456700003</span></td><th>Account name</th><td><span class="c">SWB Free Zone Authority</span></td></tr>
+    <tr><th>IBAN</th><td><span class="c">AE070331234567890123456</span></td><th>SWIFT</th><td><span class="c">EBILAEAD</span></td></tr>
+  </table>
+  Press <b class="btn">Save</b>, then reload the page.
+  <div class="expect">All six values are still there after the reload.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who admin">Admin</span><span class="t">Business rules: leave the defaults</span><span class="where">Settings → Business rules → Company formation</span></div>
+  Check (do not change):
+  <ul>
+    <li>all three formation types ticked; 3 preferred names; all three translation methods ticked</li>
+    <li>reserved name on, guided activity selection on, immigration questions on</li>
+    <li>passport special page <b>off</b></li>
+    <li>Requests → Customers can ask to cancel: <b>on</b></li>
+  </ul>
+  <div class="expect">These are the defaults. If anything differs, set it back and Save.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who admin">Admin</span><span class="t">Invite the four staff members</span><span class="where">People &amp; access → Staff users → Invite staff</span></div>
+  Press <b class="btn">Invite staff</b> once per person. Leave <b>Works task queues</b> and <b>Send invitation email</b> ticked. Press <b class="btn">Invite staff member</b>.
+  <table>
+    <tr><th>First name</th><th>Last name</th><th>Work email</th><th>Designation</th><th>Role</th></tr>
+    <tr><td><span class="c">Lina</span></td><td><span class="c">Saeed</span></td><td><span class="c">licensing.officer@swb.local</span></td><td><span class="c">Licensing officer</span></td><td>Licensing Officer</td></tr>
+    <tr><td><span class="c">Faisal</span></td><td><span class="c">Khan</span></td><td><span class="c">finance.officer@swb.local</span></td><td><span class="c">Finance officer</span></td><td>Finance Officer</td></tr>
+    <tr><td><span class="c">Carla</span></td><td><span class="c">Mendes</span></td><td><span class="c">compliance.officer@swb.local</span></td><td><span class="c">Compliance officer</span></td><td>Compliance Officer (CS0)</td></tr>
+    <tr><td><span class="c">Mohammed</span></td><td><span class="c">Ali</span></td><td><span class="c">operations.lead@swb.local</span></td><td><span class="c">Operations lead</span></td><td>Operations Lead</td></tr>
+  </table>
+  <div class="expect">A message "Invitation sent to …" for each. The list shows all four with status <b>Invited</b>. Mailpit has four invitation emails. (If a person already exists from an earlier run, skip them.)</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who staff">Lina</span><span class="who staff">Faisal</span><span class="who staff">Carla</span><span class="who staff">Mohammed</span><span class="t">Accept the invitation and sign in once</span><span class="where">Mailpit + Window C</span></div>
+  For each of the four, one after another:
+  <ol>
+    <li>Mailpit → open their invitation email → click the link.</li>
+    <li>Confirm the email address, then set the password <span class="c">Officer@2026</span> twice.</li>
+    <li>Sign in to <span class="c">http://localhost:3100</span> in Window C. The Dashboard opens.</li>
+    <li>Press <b class="btn">Sign out</b> before the next person.</li>
+  </ol>
+  <div class="note">The first sign-in makes a staff member <b>Active</b>. Only active staff can be given tasks, so do not skip it.</div>
+  <div class="expect">Admin → Staff users: all four now show <b>Active</b>. A password such as <code>officer1</code> is refused (needs 10 characters, a capital letter and a digit).</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who admin">Admin</span><span class="t">Check the queues</span><span class="where">Configuration → Queues</span></div>
+  <div class="expect">Licensing (Licensing Officer), Finance (Finance Officer), Compliance (Compliance Officer (CS0)) and Managers (Operations Lead) exist. Each new staff member's role is in one of them.</div>
+</div></div>
+</section>
+
+<!-- ============================================================ 2 -->
+<section id="s2" data-title="2. Customer: apply for a new company">
+<h2>2. Customer: apply for a new company <span class="cnt"></span></h2>
+<p class="lead">Company "Desert Falcon <span class="nn">NN</span> General Trading". It has two shareholders (one a company), a new director, a beneficial owner through the company, one extra activity, an add-on and a promo code. The customer pays by bank transfer, so the finance officer has a task.</p>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who cust">Customer</span><span class="t">Sign in and start</span><span class="where">Window B · localhost:3200</span></div>
+  Sign in as <span class="c">customer@swb.local</span> / <span class="c">Customer@12345</span> → <b class="btn">New company</b>. The page says "Apply online in 9 steps". On the card <b>Company – New</b>, press <b class="btn">Start</b>.
+  <div class="expect">The wizard opens on <b>Formation package</b>. The side list shows 9 steps, with a lock on steps 2–9.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who cust">Customer</span><span class="t">Step 1 · Formation package</span></div>
+  <table>
+    <tr><th>01 Formation type</th><td>Standard formation</td></tr>
+    <tr><th>02 Company type</th><td>Free Zone Company (FZCO)</td></tr>
+    <tr><th>03 Licence package</th><td>Flexi desk, 1 visa (sample): AED 14,900</td></tr>
+    <tr><th>04 Visas needed now</th><td><span class="c">1</span>. The establishment card ticks itself.</td></tr>
+    <tr><th>05 Add-ons</th><td>VAT registration (AED 1,250)</td></tr>
+  </table>
+  <b class="btn">Save and continue</b>
+  <div class="expect">The Total under the step list grows as you choose. Step 2 opens.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who cust">Customer</span><span class="t">Step 2 · Business activities</span></div>
+  <ol>
+    <li>Method: <b>Help me select my business activities</b>.</li>
+    <li>Sector <b>Trading</b>, group <b>G46 – Wholesale trade</b>. Tick 4610.01 General trading, 4651.01 Computer equipment trading and 4649.11 Perfumes and cosmetics trading.</li>
+    <li>Group <b>G47 – Retail trade</b>. Tick 4791.01 E-commerce.</li>
+    <li>Make <b>4610.01 General trading</b> the main activity.</li>
+  </ol>
+  <table>
+    <tr><th>What will the company do?</th><td><span class="c">Import, export and online sale of computer equipment, perfumes and general goods to customers in the GCC.</span></td></tr>
+    <tr><th>Expected yearly turnover</th><td>AED 500,000 to 2 million</td></tr>
+    <tr><th>Source of funds</th><td>Personal savings</td></tr>
+    <tr><th>Countries</th><td>United Arab Emirates, Saudi Arabia, India</td></tr>
+    <tr><th>Website</th><td><span class="c">https://desertfalcon.example</span></td></tr>
+  </table>
+  <div class="expect">"Your selections" shows 4 activities: "3 included in your package · each extra one AED 1,000".</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who cust">Customer</span><span class="t">Step 3 · Company information</span></div>
+  <table>
+    <tr><th>Reserved name?</th><td>No</td></tr>
+    <tr><th>Primary language</th><td>English</td></tr>
+    <tr><th>Name choice 1</th><td><span class="c">Desert Falcon <span class="nn">NN</span> General Trading</span></td></tr>
+    <tr><th>Name choice 2</th><td><span class="c">Sand Oryx <span class="nn">NN</span> Trading</span></td></tr>
+    <tr><th>Name choice 3</th><td><span class="c">Blue Gazelle <span class="nn">NN</span> Trading</span></td></tr>
+    <tr><th>Translation</th><td>Phonetic sound</td></tr>
+    <tr><th>Share capital (AED) / Number of shares</th><td><span class="c">50000</span> / <span class="c">50</span></td></tr>
+    <tr><th>Office type</th><td>Flexi desk</td></tr>
+    <tr><th>Company email</th><td><span class="c">info@desertfalcon<span class="nn">NN</span>.example</span></td></tr>
+    <tr><th>Company phone</th><td><span class="c">+971 4 555 0100</span></td></tr>
+    <tr><th>Mailing address</th><td><span class="c">PO Box 12345, Dubai</span></td></tr>
+  </table>
+  <div class="expect">Each name shows "✓ Available". The value of one share is AED 1,000.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who cust">Customer</span><span class="t">Step 4 · Shareholders</span></div>
+  Number of shareholders: <span class="c">2</span>.
+  <div class="grid2">
+  <div><b>Shareholder 1:</b> existing user No, then <b>Individual</b>
+  <table>
+    <tr><th>Passport copy</th><td><code>passport-asha-mehta.pdf</code></td></tr>
+    <tr><th>Special page</th><td><code>passport-asha-mehta-special-page.pdf</code></td></tr>
+    <tr><th>Name</th><td><span class="c">Asha</span> <span class="c">Mehta</span></td></tr>
+    <tr><th>Full name (Arabic)</th><td><span class="c">آشا ميهتا</span></td></tr>
+    <tr><th>Email</th><td><span class="c">asha.mehta@example.com</span></td></tr>
+    <tr><th>Mobile</th><td>IN +91 <span class="c">98200 11111</span></td></tr>
+    <tr><th>Date of birth</th><td>14/03/1986</td></tr>
+    <tr><th>Nationality / born in</th><td>India / India</td></tr>
+    <tr><th>Address</th><td><span class="c">Flat 12, Sea View, Marine Drive</span>, India, <span class="c">Mumbai</span></td></tr>
+    <tr><th>Passport</th><td><span class="c">Z1234567</span>, issued <span class="c">Mumbai</span> 10/06/2021, expires 09/06/2031, India</td></tr>
+    <tr><th>UAE questions</th><td>Visited Yes · Visa No · Outside</td></tr>
+    <tr><th>Share (%)</th><td><span class="c">60</span></td></tr>
+  </table></div>
+  <div><b>Shareholder 2:</b> <b>Company</b>
+  <table>
+    <tr><th>Certificate</th><td><code>certificate-of-incorporation-gulf-ventures.pdf</code></td></tr>
+    <tr><th>Company name</th><td><span class="c">Gulf Ventures Holding Ltd</span></td></tr>
+    <tr><th>Registration no.</th><td><span class="c">GV-778899</span></td></tr>
+    <tr><th>Country</th><td>United Kingdom</td></tr>
+    <tr><th>Email</th><td><span class="c">info@gulfventures.example</span></td></tr>
+    <tr><th>Mobile</th><td>GB +44 <span class="c">20 7946 0001</span></td></tr>
+    <tr><th>Address</th><td><span class="c">10 King Street</span>, United Kingdom, <span class="c">London</span></td></tr>
+    <tr><th>Share (%)</th><td><span class="c">40</span></td></tr>
+  </table></div>
+  </div>
+  <div class="expect">"Total of shares: 100%" (grey, not red).</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who cust">Customer</span><span class="t">Step 5 · Managers &amp; directors</span></div>
+  <ol>
+    <li>Manager: <b>Asha Mehta</b>. Directors: tick Asha Mehta.</li>
+    <li><b class="btn">Add a new director</b>: passport <code>passport-omar-haddad.pdf</code>, <span class="c">Omar</span> <span class="c">Haddad</span>, <span class="c">omar.haddad@example.com</span>, JO +962 <span class="c">79 555 0101</span>, born 02/11/1980 in Jordan, nationality Jordan, <span class="c">Al Rabia, Street 5</span>, Jordan, <span class="c">Amman</span>. Passport <span class="c">N7654321</span>, issued <span class="c">Amman</span> 15/01/2022, expires 14/01/2032, Jordan. Visited Yes · Visa Yes · Inside.</li>
+    <li>Beneficial owners: Asha is already ticked. <b class="btn">Add a new beneficial owner</b>: passport <code>passport-daniel-brooks.pdf</code>, <span class="c">Daniel</span> <span class="c">Brooks</span>, <span class="c">daniel.brooks@example.com</span>, GB +44 <span class="c">7700 900123</span>, born 21/07/1975 in United Kingdom, nationality United Kingdom, <span class="c">22 Baker Street</span>, United Kingdom, <span class="c">London</span>. Passport <span class="c">533380006</span>, issued <span class="c">London</span> 01/09/2020, expires 01/09/2030, United Kingdom. Visited No · Visa No · Outside.</li>
+    <li>Set Daniel Brooks to <b>Through Gulf Ventures Holding Ltd</b>.</li>
+  </ol>
+  <div class="expect">The step saves with no error.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who cust">Customer</span><span class="t">Steps 6–7 · Remarks and terms</span></div>
+  Remarks: <b>Yes</b>, <span class="c">Please issue the licence before 31 December.</span> Terms &amp; conditions: tick the box.
+  <div class="expect">Both steps save; Review opens.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who cust">Customer</span><span class="t">Step 8 · Review, with a promo code</span></div>
+  Check the seven parts; each has <b class="btn">Edit</b>. Enter promo code <span class="c">WELCOME10</span>, then press <b class="btn">Confirm and go to payment</b>.
+  <table>
+    <tr><th>Item</th><th>AED</th></tr>
+    <tr><td>Licence package: Flexi desk, 1 visa (sample)</td><td>14,900.00</td></tr>
+    <tr><td>Registration fee</td><td>1,000.00</td></tr>
+    <tr><td>Additional activity × 1</td><td>1,000.00</td></tr>
+    <tr><td>Establishment (immigration) card (no VAT)</td><td>2,000.00</td></tr>
+    <tr><td>VAT registration</td><td>1,250.00</td></tr>
+    <tr><td>Subtotal</td><td>20,150.00</td></tr>
+    <tr><td>Discount WELCOME10</td><td>−2,015.00</td></tr>
+    <tr><td>VAT 5%</td><td>816.75</td></tr>
+    <tr><th>Total</th><th>18,951.75</th></tr>
+  </table>
+  <div class="expect">The Payment step shows invoice <b>INV-2026-…</b>, status Unpaid, Total <b>AED 18,951.75</b>. Write the invoice number in the notes box.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who cust">Customer</span><span class="t">Step 9 · Pay by bank transfer</span></div>
+  <ol>
+    <li>Choose <b>Bank transfer</b>. The bank details from part 1 show, with the amount and a reference.</li>
+    <li>With no file chosen, <b class="btn">Send the proof</b> is greyed out.</li>
+    <li>Upload <code>bank-transfer-proof-desert-falcon.pdf</code>, reference <span class="c">TT-DF-<span class="nn">NN</span></span>, then press <b class="btn">Send the proof</b>.</li>
+  </ol>
+  <div class="expect">The invoice shows <b>Being checked</b>. Requests lists <b>REQ-2026-…</b> at <b>Name review</b>. Mailpit has a "request received" email. Write the request number in the notes box.</div>
+</div></div>
+<div class="handoff">Hand-off → <b>Admin</b> takes over in Window A.</div>
+</section>
+
+<!-- ============================================================ 3 -->
+<section id="s3" data-title="3. Name booking (Licensing)">
+<h2>3. Name booking: Admin assigns, Lina checks the names <span class="cnt"></span></h2>
+<div class="note">This pattern repeats at every stage:
+  <ol>
+    <li>When a stage starts, the system gives its task to someone in the queue automatically (the person with the fewest open tasks).</li>
+    <li>The <span class="who admin">Admin</span> looks at the <b>Assignee</b>. If it is not our tester, Admin presses <b class="btn">Reassign</b> and picks them.</li>
+    <li>The staff member gets a "New task" notification (bell icon) and does the work.</li>
+  </ol>
+</div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who admin">Admin</span><span class="t">Find the new request</span><span class="where">Work → Requests</span></div>
+  Open the new request: applicant "Sample Customer", Company formation.
+  <div class="expect">Stage <b>Name booking</b>; open task <b>Check the proposed names</b>, queue Licensing. The page shows the application (3 names, people with passport links, activities) and the <b>Billing</b> card with the invoice "Being checked" and a <b>proof</b> link.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who admin">Admin</span><span class="t">Assign the task to Lina</span><span class="where">Request page → task box</span></div>
+  Press <b class="btn">Reassign</b>. The dialog <b>Reassign task</b> lists the Licensing staff with their open-task count. Next to <b>Lina Saeed</b>, press <b class="btn">Assign</b>.
+  <div class="expect">"Task reassigned". The task box shows "Assigned to Lina Saeed". Admin cannot see Faisal, Carla or Mohammed in this list (wrong queue).</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who staff">Lina</span><span class="t">See the task and approve the name</span><span class="where">Window C · sign in as licensing.officer@swb.local</span></div>
+  <ol>
+    <li>Bell icon: <b>New task: Check the proposed names</b>, "REQ-… was assigned to you by …". Click it.</li>
+    <li>Also check <b>Tasks → My tasks</b>: the task is listed.</li>
+    <li>On the request, read the three names, then press <b class="btn">Name approved</b> (add a comment if asked: <span class="c">Desert Falcon NN General Trading is free.</span>).</li>
+    <li><b class="btn">Sign out</b>.</li>
+  </ol>
+  <div class="expect">The request moves to <b>Payment review</b>. Lina's My tasks is empty again. Lina sees no <b class="btn">Reassign</b> button: only managers can reassign.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who cust">Customer</span><span class="t">Progress is visible</span><span class="where">Window B · Requests → the request</span></div>
+  <div class="expect">The progress line has moved past Name review. The history shows the step, without staff-only notes.</div>
+</div></div>
+</section>
+
+<!-- ============================================================ 4 -->
+<section id="s4" data-title="4. Payment review (Finance)">
+<h2>4. Payment review: Faisal checks the transfer <span class="cnt"></span></h2>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who admin">Admin</span><span class="t">Assign "Verify the payment" to Faisal</span><span class="where">Window A · reload the request</span></div>
+  Task <b>Verify the payment</b>, queue Finance. If the assignee is not Faisal Khan: <b class="btn">Reassign</b> → Faisal Khan → <b class="btn">Assign</b>.
+  <div class="expect">"Assigned to Faisal Khan".</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who staff">Faisal</span><span class="t">Reject the first proof</span><span class="where">Window C · finance.officer@swb.local</span></div>
+  <ol>
+    <li>Open the task from the bell or <b>Tasks → My tasks</b>.</li>
+    <li>Billing card → click the <b>proof</b> link. The PDF shows AED 18,951.75.</li>
+    <li>Pretend the money has not arrived: press <b class="btn">Transfer not received</b>, comment <span class="c">No transfer with reference TT-DF-NN reached our account yet.</span></li>
+  </ol>
+  <div class="expect">The request is waiting for the customer. The invoice goes back to <b>Unpaid</b>.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who cust">Customer</span><span class="t">Send a new proof</span><span class="where">Window B</span></div>
+  <ol>
+    <li>Requests → the request shows <b>Action needed</b> with Faisal's comment. Mailpit has an "information requested" email.</li>
+    <li>Pay again → <b>Bank transfer</b> → upload <code>bank-transfer-proof-desert-falcon-2.pdf</code>, reference <span class="c">TT-DF-<span class="nn">NN</span>-2</span> → <b class="btn">Send the proof</b>.</li>
+  </ol>
+  <div class="expect">The invoice shows <b>Being checked</b> again; Action needed is gone.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who staff">Faisal</span><span class="t">Accept the payment</span><span class="where">Window C</span></div>
+  Bell: "REQ-… is back" (or the task is back in My tasks). Open the second <b>proof</b> → press <b class="btn">Payment received</b>. Then <b class="btn">Sign out</b>.
+  <div class="expect">The invoice becomes <b>Paid</b>. The request moves to <b>CS0 verification</b>.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who cust">Customer</span><span class="t">Receipt</span><span class="where">Window B · Invoices</span></div>
+  <div class="expect">The invoice shows <b>Paid</b> and has <b>Invoice PDF</b> and <b>Receipt PDF</b>. Both open, in black and white with the SWB logo and TRN 100123456700003.</div>
+</div></div>
+</section>
+
+<!-- ============================================================ 5 -->
+<section id="s5" data-title="5. CS0 verification (Compliance)">
+<h2>5. CS0 verification: Carla asks for a change, then verifies <span class="cnt"></span></h2>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who admin">Admin</span><span class="t">Assign "Verify KYC documents" to Carla</span><span class="where">Window A</span></div>
+  <b class="btn">Reassign</b> → Carla Mendes → <b class="btn">Assign</b> (if not already hers).
+  <div class="expect">"Assigned to Carla Mendes".</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who staff">Carla</span><span class="t">Check the people and ask the applicant</span><span class="where">Window C · compliance.officer@swb.local</span></div>
+  <ol>
+    <li>Open the task. Open each passport link: Asha, Omar, Daniel; also the Gulf Ventures certificate.</li>
+    <li>Press <b class="btn">Ask the applicant</b>, comment <span class="c">Please correct Omar Haddad's mobile number. It should be +962 79 555 0202.</span></li>
+  </ol>
+  <div class="expect">The request shows it is waiting for the customer.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who cust">Customer</span><span class="t">Change the answer and send it back</span><span class="where">Window B</span></div>
+  <ol>
+    <li>Requests → the request: <b>Action needed</b> with Carla's comment. Mailpit: "information requested".</li>
+    <li>Open the application: the banner "We asked you to change something".</li>
+    <li>Managers &amp; directors → Omar Haddad → Mobile <span class="c">79 555 0202</span> → save the dialog → Save and continue to Review.</li>
+    <li>Press <b class="btn">Send the changes</b>.</li>
+  </ol>
+  <div class="expect">Action needed is gone. No new invoice is made: the fees did not change.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who staff">Carla</span><span class="t">Verify KYC</span><span class="where">Window C</span></div>
+  Bell: "REQ-… is back". On the request, Omar's mobile now reads +962 79 555 0202. Press <b class="btn">KYC verified</b>. Then <b class="btn">Sign out</b>.
+  <div class="expect">The request moves to <b>Security approval</b>.</div>
+</div></div>
+</section>
+
+<!-- ============================================================ 6 -->
+<section id="s6" data-title="6. Security approval (Managers)">
+<h2>6. Security approval: Mohammed approves <span class="cnt"></span></h2>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who admin">Admin</span><span class="t">Assign "Security approval" to Mohammed</span><span class="where">Window A</span></div>
+  <b class="btn">Reassign</b> → Mohammed Ali → <b class="btn">Assign</b>.
+  <div class="expect">"Assigned to Mohammed Ali".</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who staff">Mohammed</span><span class="t">Approve</span><span class="where">Window C · operations.lead@swb.local</span></div>
+  <ol>
+    <li>Open the task from the bell.</li>
+    <li>Operations Lead can manage tasks, so Mohammed also sees <b class="btn">Reassign</b> and the <b>Team</b> view. Look, but do not reassign.</li>
+    <li>Press <b class="btn">Approve</b>. Then <b class="btn">Sign out</b>.</li>
+  </ol>
+  <div class="expect">The request moves to <b>Under process</b>.</div>
+</div></div>
+</section>
+
+<!-- ============================================================ 7 -->
+<section id="s7" data-title="7. Licence issue and release (Licensing)">
+<h2>7. Licence issue and release: Lina finishes <span class="cnt"></span></h2>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who admin">Admin</span><span class="t">Assign "Issue the licence" to Lina</span><span class="where">Window A</span></div>
+  <b class="btn">Reassign</b> → Lina Saeed → <b class="btn">Assign</b>.
+  <div class="expect">"Assigned to Lina Saeed".</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who staff">Lina</span><span class="t">Issue the licence</span><span class="where">Window C · licensing.officer@swb.local</span></div>
+  Open the task → press <b class="btn">Issue the licence</b>.
+  <div class="expect">The request moves to <b>Documents issued</b>. Companies → Desert Falcon <span class="nn">NN</span> General Trading is <b>Active</b>, with licence number <b>SWB-2026-…</b> and issue and expiry dates.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who admin">Admin</span><span class="t">Assign "Check and release the documents" to Lina</span><span class="where">Window A</span></div>
+  If it is not already Lina's: <b class="btn">Reassign</b> → Lina Saeed → <b class="btn">Assign</b>.
+  <div class="expect">"Assigned to Lina Saeed".</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who staff">Lina</span><span class="t">Check the documents and release them</span><span class="where">Window C</span></div>
+  Open each of the five documents from the request. Then press <b class="btn">Release to the customer</b>. <b class="btn">Sign out</b>.
+  <div class="expect">The request is <b>Completed</b>. Mailpit has a "request completed" email to the customer.</div>
+</div></div>
+<div class="handoff">Hand-off → <b>Customer</b> checks the result in Window B.</div>
+</section>
+
+<!-- ============================================================ 8 -->
+<section id="s8" data-title="8. Customer: the result">
+<h2>8. Customer: the result <span class="cnt"></span></h2>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who cust">Customer</span><span class="t">The request is completed</span><span class="where">Requests → the request</span></div>
+  <div class="expect">Status <b>Completed</b>, with full progress and history. No staff-only notes.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who cust">Customer</span><span class="t">The company</span><span class="where">Companies → Desert Falcon <span class="nn">NN</span> General Trading</span></div>
+  <div class="expect">Active, with the licence number. Four people: Asha (manager, director, owner), Gulf Ventures (shareholder), Omar (director), Daniel (owner). Four activities, with General trading as the main one.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who cust">Customer</span><span class="t">Documents and QR check</span><span class="where">Documents</span></div>
+  <ol>
+    <li>There are five PDFs: Commercial licence, Certificate of Formation, Memorandum of Association, Share register, Lease agreement.</li>
+    <li>Open the code printed under a QR: <span class="c">http://localhost:3200/verify/</span> + the code.</li>
+    <li>Open <span class="c">http://localhost:3200/verify/WRONG123</span>.</li>
+  </ol>
+  <div class="expect">The PDFs are black and white with the SWB logo and a QR code. A real code says "valid", with the company and licence number. WRONG123 says "no document has this code".</div>
+</div></div>
+</section>
+
+<!-- ============================================================ 9 -->
+<section id="s9" data-title="9. Admin: oversight">
+<h2>9. Admin: oversight <span class="cnt"></span></h2>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who admin">Admin</span><span class="t">Company record</span><span class="where">Companies → the company</span></div>
+  <div class="expect">Naming: English, Phonetic sound. Remarks: "Please issue the licence before 31 December." Asha has her Arabic name, birthplace, passport details, UAE answers and the special-page link. Daniel is an owner through Gulf Ventures Holding Ltd. Omar's mobile is the corrected one.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who admin">Admin</span><span class="t">Invoices, customers, audit</span></div>
+  <ul>
+    <li><b>Invoices</b>: the invoice is Paid, with two bank-transfer payments (one refused, one accepted), each with its proof.</li>
+    <li><b>Customers</b> → Sample Customer: the company and the request are listed.</li>
+    <li><b>Audit log</b>: an entry for each reassignment ("REQ-… "task" → name") and the payment events.</li>
+    <li>The request history shows each staff action with the name of who did it (Lina, Faisal, Carla, Mohammed).</li>
+  </ul>
+  <div class="expect">Everything is listed, and each action shows who did it.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who admin">Admin</span><span class="t">Dashboard</span></div>
+  <div class="expect">No open task is left for this request, and the counts match what you did.</div>
+</div></div>
+</section>
+
+<!-- ============================================================ 10 -->
+<section id="s10" data-title="10. Side flows">
+<h2>10. Side flows (short) <span class="cnt"></span></h2>
+<p class="lead">Each one starts a new application. To save time, use Scenario B or C data from <code>docs/testing/manual-test-script.md</code>, and the run number <span class="nn">NN</span> with a letter, e.g. <span class="nn">NN</span>b.</p>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who cust">Customer</span><span class="t">Card payment: declined, then paid</span></div>
+  Pay by <b>Card</b> → on the test card page press <b class="btn">Decline</b> → the portal says it failed and lets you try again → pay again → <b class="btn">Pay now</b>.
+  <div class="expect">Paid. At Payment review there is <b>no</b> finance task: a card payment completes it by itself, and the request goes straight to CS0 verification after Name booking.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who admin">Admin</span><span class="who staff">Mohammed</span><span class="t">Rejected at security</span></div>
+  Take a new request to Security approval (Admin may work each task directly). Assign it to Mohammed, who presses <b class="btn">Reject</b> with comment <span class="c">Applicant did not pass the security check (test).</span>
+  <div class="expect">Portal: the request and the company are <b>Rejected</b>. Mailpit has a "request rejected" email.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who cust">Customer</span><span class="who admin">Admin</span><span class="t">Cancellation: declined, then accepted</span></div>
+  <ol>
+    <li>Portal → an open request → <b class="btn">Request cancellation</b>. Type <span class="c">ab</span>: <b class="btn">Send request</b> stays off. Type <span class="c">We decided to set up in another emirate.</span> → <b class="btn">Send request</b>.</li>
+    <li>Admin → <b>Cancellations</b> → <b class="btn">Decline</b>, reason <span class="c">Your application is almost finished; we will continue.</span> The portal banner goes away.</li>
+    <li>Ask again. Admin → <b class="btn">Cancel the request</b>, note <span class="c">Customer withdrew.</span></li>
+  </ol>
+  <div class="expect">The request and company are <b>Cancelled</b>. The dashboard "Cancellations to decide" goes down by one.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who cust">Customer</span><span class="t">Cancel an application before paying</span></div>
+  On the Payment step, press <b class="btn">Cancel application</b> → confirm.
+  <div class="expect">It leaves "Applications in progress"; its invoice is <b>Cancelled</b>.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who admin">Admin</span><span class="t">Staff actions on a request</span></div>
+  On an open request:
+  <ol>
+    <li><b class="btn">Fast track</b>, reason <span class="c">VIP investor</span>.</li>
+    <li><b class="btn">Put on hold</b>, then <b class="btn">Resume</b>.</li>
+    <li><b class="btn">Do later</b> until tomorrow. Check Tasks → <b>Future</b>, then <b class="btn">Bring back</b>.</li>
+    <li>At Security approval, <b class="btn">Send back</b> to CS0 verification, reason <span class="c">Check Daniel Brooks again</span>.</li>
+  </ol>
+  <div class="expect">A "Fast track" badge appears and the due time gets shorter. Each action is in the history. Send back opens a new CS0 task.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who admin">Admin</span><span class="t">Staff on leave are skipped</span><span class="where">People &amp; access → Leave</span></div>
+  Put Carla on leave for today. Take a request to CS0 verification.
+  <div class="expect">The task is not given to Carla. In the Reassign dialog she is marked "On leave". Remove the leave afterwards.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who cust">Customer</span><span class="t">Errors show in red</span></div>
+  New application → Step 3, Name 1 <span class="c">Falcon Bank</span>. Step 4, shares 60 + 30. Step 7, untick the terms.
+  <div class="expect">Messages and field borders are <span class="fail">red</span>: "bank" needs special approval; "Shares must add up to 100% (now 90%)"; "Accept the terms and conditions to continue". The full list is Scenario E in the manual script.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who admin">Admin</span><span class="t">A business rule changes the wizard</span><span class="where">Settings → Business rules</span></div>
+  Set Preferred names to <span class="c">1</span>, Save, then reload the portal's step 3. Put it back to 3.
+  <div class="expect">Step 3 shows one name field. A value of 5 is refused (1 to 3). The full list is Scenario F in the manual script.</div>
+</div></div>
+
+<div class="step"><input type="checkbox"><div class="body">
+  <div class="head"><span class="who cust">Customer</span><span class="t">Arabic, dark mode, phone width</span></div>
+  Language switch <b>ع</b>, moon icon, narrow the window.
+  <div class="expect">Pages are right to left with Arabic labels, and the mobile number still reads left to right. Dark mode is readable, with a lighter red for errors. At phone width there is one column and the step list scrolls sideways.</div>
+</div></div>
+</section>
+
+<section id="s11" data-title="Not in scope">
+<h2>Not built yet: do not test</h2>
+<ul>
+  <li>the Name Reservation and Pre-approval services</li>
+  <li>unsubmitted drafts in Request Tracking</li>
+  <li>"manual link" and "cash" payment methods; a real card gateway (the test page stands in)</li>
+  <li>Phase 4 weeks 2–6 (licence renewals, amendments and the other corporate services)</li>
+</ul>
+<p class="lead">A customer can have at most 5 applications in progress. If "New company" refuses to start one, cancel an old draft first.</p>
+</section>
+</main>
+
+<script>
+(() => {
+  const KEY = 'swb-full-flow-test';
+  const state = JSON.parse(localStorage.getItem(KEY) || '{}');
+  state.ticks ??= {}; state.notes ??= {};
+  const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+
+  // Run number
+  const nn = document.getElementById('nn');
+  nn.value = state.nn || '01';
+  const applyNN = () => document.querySelectorAll('.nn').forEach(e => e.textContent = nn.value || 'NN');
+  nn.addEventListener('input', () => { state.nn = nn.value.trim(); save(); applyNN(); });
+  // Comments in copy values that say NN
+  document.querySelectorAll('.c').forEach(c => { if (!c.querySelector('.nn') && /\bNN\b/.test(c.textContent)) c.innerHTML = c.innerHTML.replace(/\bNN\b/g, '<span class="nn">NN</span>'); });
+  applyNN();
+
+  // Steps: numbering, ticks, notes
+  const steps = [...document.querySelectorAll('.step')];
+  steps.forEach((s, i) => {
+    const sec = s.closest('section').id;
+    const id = sec + '-' + i;
+    const head = s.querySelector('.head');
+    const num = document.createElement('span'); num.className = 'num';
+    const secNo = s.closest('section').dataset.title.split('.')[0];
+    num.textContent = secNo + '.' + ([...s.closest('section').querySelectorAll('.step')].indexOf(s) + 1);
+    head.prepend(num);
+    const box = s.querySelector('input[type=checkbox]');
+    box.checked = !!state.ticks[id];
+    s.classList.toggle('done', box.checked);
+    box.addEventListener('change', () => { state.ticks[id] = box.checked; s.classList.toggle('done', box.checked); save(); update(); });
+    const ta = document.createElement('textarea');
+    ta.className = 'notes'; ta.placeholder = 'Notes: what happened if it did not work, numbers to remember…';
+    ta.value = state.notes[id] || ''; ta.classList.toggle('has', !!ta.value.trim());
+    ta.addEventListener('input', () => { state.notes[id] = ta.value; ta.classList.toggle('has', !!ta.value.trim()); save(); });
+    s.append(ta);
+  });
+
+  // Table of contents and counts
+  const toc = document.getElementById('toc');
+  const update = () => {
+    const done = steps.filter(s => s.querySelector('input').checked).length;
+    document.getElementById('pct').textContent = `${done} of ${steps.length} steps`;
+    document.getElementById('bar').style.width = (100 * done / steps.length) + '%';
+    toc.innerHTML = '';
+    document.querySelectorAll('main section').forEach(sec => {
+      const ss = [...sec.querySelectorAll('.step')];
+      const d = ss.filter(s => s.querySelector('input').checked).length;
+      const a = document.createElement('a'); a.href = '#' + sec.id;
+      a.innerHTML = sec.dataset.title + (ss.length ? ` <span class="cnt">${d}/${ss.length}</span>` : '');
+      toc.append(a);
+      const c = sec.querySelector('h2 .cnt'); if (c && ss.length) c.textContent = `${d} of ${ss.length} done`;
+    });
+  };
+  update();
+
+  // Copy on click
+  document.addEventListener('click', e => {
+    const c = e.target.closest('.c'); if (!c) return;
+    navigator.clipboard?.writeText(c.textContent.trim()).then(() => { c.classList.add('copied'); setTimeout(() => c.classList.remove('copied'), 600); });
+  });
+
+  document.getElementById('print').onclick = () => window.print();
+  document.getElementById('reset').onclick = () => {
+    if (!confirm('Clear all ticks and notes?')) return;
+    state.ticks = {}; state.notes = {}; save(); location.reload();
+  };
+})();
+</script>
+</body>
+</html>
